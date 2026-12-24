@@ -167,7 +167,9 @@ fn absolute(root: &Path, dir: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{LIBRARY, PACKAGE_DIR, carry, configured_in, find, require_bundle_option};
+    #[cfg(target_os = "linux")]
+    use super::carry;
+    use super::{LIBRARY, PACKAGE_DIR, configured_in, find, require_bundle_option};
     use lepton_orchestrator::testing::{Failure, Scratch};
     use lepton_orchestrator::{assert_contains, assert_eq, assert_err, assert_ok, ensure};
     use std::ffi::OsStr;
@@ -268,6 +270,8 @@ mod tests {
         Ok(())
     }
 
+    // Servo packages are for Linux, and so is the libc this needs.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_library_the_build_installed_goes_beside_the_binary() -> Result<(), Failure> {
         // The test binary needs libc: a copy under the build's `lib/<name>/` stands in for

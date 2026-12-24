@@ -42,6 +42,12 @@ pub fn main() u8 {
         return 0;
     } else |err| switch (err) {
         error.NoArchive => {},
+        // Windows refused something: its own text, not "damaged".
+        error.Windows, error.InUse => {
+            var out: [512]u16 = undefined;
+            if (!silent) show(&out, win.errorText(win.last_error, out[0 .. out.len - 1]));
+            return code(err);
+        },
         else => {
             if (!silent) message(language, .damaged);
             return 5;
@@ -75,4 +81,10 @@ fn message(language: text.Language, id: text.Id) void {
     var out: [512]u16 = undefined;
     const body = text.format(&out, language, id, .{ .p = W("") });
     _ = c.MessageBoxW(null, body.ptr, W("Setup"), c.MB_OK | c.MB_ICONERROR);
+}
+
+/// The same for Windows' own text, which `out` holds.
+fn show(out: *[512]u16, body: []const u16) void {
+    out[body.len] = 0;
+    _ = c.MessageBoxW(null, out[0..body.len :0].ptr, W("Setup"), c.MB_OK | c.MB_ICONERROR);
 }

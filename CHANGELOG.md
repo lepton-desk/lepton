@@ -160,6 +160,13 @@ both are listed here, though the Linux beta.2 core already answers them.
 
 ### Fixed
 
+- setup.exe called itself damaged (exit 5) on a Windows account with no
+  `%LOCALAPPDATA%\Programs`, which is every one where nothing was installed per user yet:
+  `SHGetKnownFolderPath` answers a missing folder with an error unless given
+  `KF_FLAG_DONT_VERIFY` (`setup/win.zig`). CI's `windows` workflow failed on it since
+  48ee789. Measured with the same program pointed at a known folder this machine lacks:
+  before, `/S` exits 5; after, it installs, and `uninstall.exe /S` leaves nothing. An error
+  from Windows at start is now shown in Windows' own words, not as a damaged file.
 - `lepton package --verify` on Windows closed the app with `taskkill /PID`, which
   answered SUCCESS for the native template app while it ran on (CI 40379633600,
   40389406515). `close_windows` (`verify_windows.rs`) posts `WM_CLOSE` to every visible,

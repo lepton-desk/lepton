@@ -88,10 +88,12 @@ pub const Path = struct {
     }
 };
 
-/// A known folder (`FOLDERID_*`).
+/// A known folder (`FOLDERID_*`), whether it exists yet or not: `%LOCALAPPDATA%\Programs` is
+/// missing until something is installed there, and without `KF_FLAG_DONT_VERIFY` Windows
+/// answers a missing folder with an error (0x80070002, measured) instead of its path.
 pub fn knownFolder(id: *const c.GUID) Error!Path {
     var out: c.PWSTR = null;
-    if (c.SHGetKnownFolderPath(id, 0, null, &out) != c.S_OK or out == null) {
+    if (c.SHGetKnownFolderPath(id, c.KF_FLAG_DONT_VERIFY, null, &out) != c.S_OK or out == null) {
         last_error = c.ERROR_PATH_NOT_FOUND;
         return error.Windows;
     }
