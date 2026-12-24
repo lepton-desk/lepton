@@ -222,3 +222,5 @@ if (-not $app.HasExited) {
 }
 if ($failures.Count) { Say "## failed: $(($failures | Select-Object -Unique) -join ', ')"; exit 1 }
 Say "## all checks passed"
+# Said outright: without it the caller's `$LASTEXITCODE` is whatever ran before.
+exit 0
