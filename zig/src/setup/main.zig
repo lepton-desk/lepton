@@ -11,6 +11,7 @@
 //! running, 5 this file is damaged, 6 cancelled.
 
 const std = @import("std");
+const code = @import("exit.zig").code;
 const install = @import("install.zig");
 const payload = @import("payload.zig");
 const text = @import("text.zig");
@@ -63,17 +64,6 @@ pub fn main() u8 {
     if (!silent) return window.runUninstall(&dir, manifest, language);
     install.uninstall(&dir, manifest, false, .{}) catch |err| return code(err);
     return 0;
-}
-
-fn code(err: install.Error) u8 {
-    return switch (err) {
-        error.Newer => 2,
-        error.Foreign => 3,
-        error.InUse => 4,
-        error.CrcMismatch, error.Damaged, error.NoArchive, error.BadName, error.Unsupported, error.NoManifest, error.BadManifest => 5,
-        error.Cancelled => 6,
-        else => 1,
-    };
 }
 
 /// A message box for what goes wrong before a window has anything to show.

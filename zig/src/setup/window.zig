@@ -7,6 +7,7 @@
 //! responsive and Cancel is read between files.
 
 const std = @import("std");
+const exit = @import("exit.zig");
 const payload = @import("payload.zig");
 const install = @import("install.zig");
 const text = @import("text.zig");
@@ -71,6 +72,11 @@ pub fn runInstall(plan: *const install.Plan, lang: text.Language) u8 {
     phase = switch (plan.state) {
         .fresh, .upgrade, .same => .ready,
         .newer, .foreign => .refused,
+    };
+    outcome = switch (plan.state) {
+        .fresh, .upgrade, .same => null,
+        .newer => error.Newer,
+        .foreign => error.Foreign,
     };
     return run();
 }
@@ -147,7 +153,7 @@ fn run() u8 {
         _ = c.TranslateMessage(&message);
         _ = c.DispatchMessageW(&message);
     }
-    return if (phase == .done) 0 else 1;
+    return exit.closed(phase == .done, outcome);
 }
 
 const style: c.DWORD = c.WS_OVERLAPPED | c.WS_CAPTION | c.WS_SYSMENU | c.WS_MINIMIZEBOX;

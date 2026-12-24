@@ -172,6 +172,10 @@ both are listed here, though the Linux beta.2 core already answers them.
   48ee789. Measured with the same program pointed at a known folder this machine lacks:
   before, `/S` exits 5; after, it installs, and `uninstall.exe /S` leaves nothing. An error
   from Windows at start is now shown in Windows' own words, not as a damaged file.
+- setup.exe's window returned 1 for every close that was not a success. It now returns what
+  `/S` returns for the same reason: 6 when closed or cancelled, 2 for a newer version, 3
+  for a folder it did not install, 4 for a running program (`setup/exit.zig`, tested on
+  any host; `tools/ci/windows/setup.ps1` checks the 6 on the real window).
 - `lepton package --verify` on Windows closed the app with `taskkill /PID`, which
   answered SUCCESS for the native template app while it ran on (CI 40379633600,
   40389406515). `close_windows` (`verify_windows.rs`) posts `WM_CLOSE` to every visible,

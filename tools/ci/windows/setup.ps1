@@ -26,6 +26,8 @@ Say "setup.exe: $Setup $((Get-Item $Setup).Length) bytes $((Get-FileHash $Setup)
 
 # The window as a user first sees it, then closed as its close button would.
 $shown = Start-Process $Setup -PassThru
+# Without the handle held, Windows PowerShell loses the exit code.
+[void]$shown.Handle
 $handle = [System.IntPtr]::Zero
 foreach ($i in 1..50) {
   Start-Sleep -Milliseconds 200
@@ -38,6 +40,7 @@ if ($handle -ne [System.IntPtr]::Zero) {
   & (Join-Path $PSScriptRoot "window-facts.ps1") -Id $shown.Id -Handle $handle -Shot (Join-Path $Out "setup-window.png") | ForEach-Object { Say "  $_" }
   [void]$shown.CloseMainWindow()
   Check ($shown.WaitForExit(5000)) "window closes" "exit $($shown.ExitCode)"
+  Check ($shown.ExitCode -eq 6) "closing is cancelling" "exit $($shown.ExitCode)"
 }
 Check (-not (Test-Path $dir)) "nothing before Install" "the window wrote no folder"
 
