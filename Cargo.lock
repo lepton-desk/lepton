@@ -756,7 +756,6 @@ name = "lepton-core-vendoring"
 version = "0.1.9-beta.2"
 dependencies = [
  "lepton-orchestrator",
- "walkdir",
 ]
 
 [[package]]
