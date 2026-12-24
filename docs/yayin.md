@@ -41,6 +41,8 @@ node tools/stage-setup-program.mjs /tmp/setup/setup.exe
 
 ## 2. Ön kontrol (hiçbir şey yayımlamaz)
 
+4a'daki yolda bunu `npm-packages` iş akışı kendisi çalıştırır; elle yalnız 4b/4c için gerekir.
+
 ```bash
 tools/npm-preflight.sh
 ```
@@ -65,6 +67,37 @@ npm whoami
 her komuta `--tag beta`, `1.0.0-rc.N` için `--tag next` (npm 11 ön sürümü etiketsiz yayımlamaz).
 Eklentilerin `peerDependencies` (`^<sürüm>`) ve `cli`'nin `optionalDependencies`'i de sürümle birlikte artar.
 
+### 4a. Tek makineden, hangisi olursa (0.1.9-beta.3'ten)
+
+Paketler CI'da derlenir, Linux'ta ve Windows'ta test edilir, Linux'ta paketlenir (`npm-packages` iş akışı); hiçbir
+makinede derleme gerekmez. Servo kitaplığı, AppImage runtime'ı ve `setup.exe`'nin programı da orada yerleştirilir.
+GitHub'da npm anahtarı yoktur: yayın sizin `npm login` oturumunuzla yapılır. Gerekenler: Node, npm, `gh`.
+
+Sürüm artırımı commit'lenip pushlandıktan sonra:
+
+```bash
+gh workflow run npm-packages.yml --ref trunk
+```
+
+Bitince (yeşil), aynı commit'teyken: neyin yayımlanacağını yazar, hiçbir şey yayımlamaz:
+
+```bash
+node tools/npm-publish.mjs
+```
+
+```bash
+node tools/npm-publish.mjs --publish
+```
+
+On iki paketi doğru sırayla ve doğru etiketle (`beta`/`next`/`latest`) yayımlar; 2FA kodu için `--otp=<kod>`. Yarıda
+kalırsa aynı komut kaldığı yerden sürer: npm'de aynı içerikle duran paket geçilir, farklı içerikle duran varsa hiçbir şey
+yayımlanmaz. Paketler HEAD'den değilse ya da özetleri tutmuyorsa reddeder. İş akışını yayımlanmış bir sürümle denemek
+için: `gh workflow run npm-packages.yml --ref trunk -f trial=true`.
+
+Kararlı sürümde AUR adımı (`release-version.mjs aur`, `makepkg`) hâlâ Arch ister.
+
+### İki makineden, elle (eski yol)
+
 Yayın iki makineye bölünür; aynı commit'ten (`git pull`). **Önce Windows**, sonra Linux: `cli` iki platform
 paketine, `create-lepton-app` `cli`'ye bağlı. Eklentilerin dördü de Windows'ta çalışır ve testlerini geçer;
 ama `plugin-os` (`uname` / `RtlGetVersion`) ve `plugin-fs` (`openat2` / `NtCreateFile`) her sistem için ayrı Zig
@@ -72,7 +105,7 @@ taşır ve `prepublishOnly` yalnız yayımlandığı sistemin yarısını test e
 diye Linux'tan yayımlanırlar (Windows yarısı Windows'ta `pnpm test` ile).
 Ön kontrol Windows'tan yayımlananları (`from_windows`) "published from Windows" diye geçer.
 
-### 4a. Windows (`D:/lepton`, PowerShell 5.1 — `&&` yok, komutlar ayrı ya da `;` + `if ($?)`)
+### 4b. Windows (`D:/lepton`, PowerShell 5.1 — `&&` yok, komutlar ayrı ya da `;` + `if ($?)`)
 
 Hazırlık. CLI ikilisi çekirdeği içine gömer: yayımlanacak commit'ten derlenmeli, yoksa yeni projeler eski çekirdeği alır.
 
@@ -116,7 +149,7 @@ cd D:/lepton/packages/plugin-dialog; if ($?) { npm publish --tag beta }
 
 `stage.mjs` ikilinin `lepton --version`'ının paket sürümüyle aynı olduğunu denetler.
 
-### 4b. Linux (EndeavourOS)
+### 4c. Linux (EndeavourOS)
 
 ```bash
 tools/npm-preflight.sh

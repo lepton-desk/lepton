@@ -136,6 +136,11 @@ both are listed here, though the Linux beta.2 core already answers them.
 
 ### Changed
 
+- A version is published from any one machine: the `npm-packages` workflow builds and tests
+  the twelve npm packages on Linux and Windows and packs them on Linux (`tools/npm-pack.mjs`),
+  and `tools/npm-publish.mjs` publishes that artifact with the publisher's own npm login, in
+  order, continuing where it stopped. It refuses files that are not from HEAD, that do not
+  match their integrity, or whose version is on npm with other contents.
 - The Windows zip is portable (`commands/portable.rs`): `<name>.exe` and its `<name>.ico`
   (the build's `share\<name>\icon.ico`, else Lepton's mark) at its top, `share\` beside it
   and a `README.txt` (CRLF) saying how to run it, where its data is and that the `.msi`

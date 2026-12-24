@@ -1,0 +1,160 @@
+# Every npm package of the commit it is run on, built and tested on Linux and Windows and
+# packed as the `npm-packages` artifact, so a release needs neither machine:
+# `node tools/npm-publish.mjs --publish` puts them on npm from anywhere, with the
+# publisher's own login. This workflow has no npm token and publishes nothing.
+#
+#   gh workflow run npm-packages.yml --ref trunk
+#
+# `trial` packs a version that is already on npm, to try the workflow itself.
+name: npm-packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      trial:
+        description: "Pack even if this version is already on npm (cannot be published)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # The Windows binary, and the Windows half of the packages' tests: plugin-os and plugin-fs
+  # carry Zig for each system, and a test runs only the half of the one it is on.
+  windows:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zig 0.16
+        run: |
+          Invoke-WebRequest -Uri "https://ziglang.org/download/0.16.0/zig-x86_64-windows-0.16.0.zip" -OutFile "$env:RUNNER_TEMP\zig.zip"
+          Expand-Archive "$env:RUNNER_TEMP\zig.zip" -DestinationPath $env:RUNNER_TEMP
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:RUNNER_TEMP\zig-x86_64-windows-0.16.0"
+
+      - name: CLI
+        run: |
+          cargo build --release --bin lepton
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node packages/cli/scripts/stage.mjs
+
+      - name: Packages
+        run: |
+          npm install -g pnpm@10
+          Push-Location zig
+          zig build invoke-check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+          foreach ($package in "api", "plugin-os", "plugin-clipboard", "plugin-fs", "plugin-dialog") {
+            Push-Location "packages/$package"
+            foreach ($step in "install --frozen-lockfile", "run build", "run check", "test") {
+              Write-Host "== $package`: pnpm $step"
+              pnpm $step.Split(" ")
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            }
+            Pop-Location
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lepton-exe
+          path: packages/cli-win32-x64/bin/lepton.exe
+          if-no-files-found: error
+
+  # A successful servo-bridge run on this commit, if there is one; else it is built here,
+  # as the release workflow does.
+  servo-run:
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - name: Find
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow servo-bridge.yml --commit "$GITHUB_SHA" \
+            --status success --json databaseId -q '.[0].databaseId')
+          echo "servo-bridge run on $GITHUB_SHA: ${run:-none, building it here}"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  servo-build:
+    needs: servo-run
+    if: needs.servo-run.outputs.run == ''
+    uses: ./.github/workflows/servo-bridge.yml
+    with:
+      ref: ${{ github.sha }}
+
+  # On Ubuntu 24.04, whose glibc is older than a rolling distribution's: the Linux binary
+  # starts on more systems than one built on Arch.
+  pack:
+    runs-on: ubuntu-24.04
+    needs: [windows, servo-run, servo-build]
+    if: ${{ !cancelled() && !failure() }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ubuntu mirror
+        # As in zig.yml: the image's own mirror crawled (actions/runner-images#14823).
+        run: grep -rl azure.archive.ubuntu.com /etc/apt | xargs -r sudo sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g'
+
+      - name: Libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libwayland-dev wayland-protocols libxcb1-dev \
+            libxcb-randr0-dev libxcb-image0-dev libcairo2-dev libxkbcommon-dev xz-utils
+          npm install -g pnpm@10
+          rustup component add clippy
+
+      - name: Zig 0.16
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/zig.tar.xz" "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz"
+          mkdir -p "$RUNNER_TEMP/zig" && tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP/zig" --strip-components=1
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: lepton-exe
+          path: packages/cli-win32-x64/bin
+
+      - name: Servo from the earlier run
+        if: needs.servo-run.outputs.run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.servo-run.outputs.run }}
+        run: gh run download "$RUN" --repo "$GITHUB_REPOSITORY" -n liblepton_servo -D "$RUNNER_TEMP/servo"
+
+      - name: Servo from this run
+        if: needs.servo-run.outputs.run == ''
+        uses: actions/download-artifact@v4
+        with:
+          name: liblepton_servo
+          path: ${{ runner.temp }}/servo
+
+      - name: Stage what is not in git
+        run: |
+          node tools/stage-servo.mjs "$RUNNER_TEMP/servo/liblepton_servo.so.xz"
+          curl -fsSL -o "$RUNNER_TEMP/runtime-x86_64" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          node tools/stage-appimage-runtime.mjs "$RUNNER_TEMP/runtime-x86_64"
+          node tools/stage-setup-program.mjs
+
+      - name: Preflight
+        env:
+          LEPTON_PREFLIGHT_TRIAL: ${{ inputs.trial && '1' || '' }}
+        run: tools/npm-preflight.sh
+
+      - name: Pack
+        run: node tools/npm-pack.mjs "$RUNNER_TEMP/npm"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/npm
+          if-no-files-found: error
+          # Already compressed.
+          compression-level: 0

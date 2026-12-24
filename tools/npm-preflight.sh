@@ -2,13 +2,15 @@
 # Everything that must be true before `npm publish` of the @lepton-desk packages.
 #
 # Builds, tests and packs; publishes nothing. Exits non-zero at the first failure, so a
-# clean run is the go-ahead. Run from anywhere: `tools/npm-preflight.sh`.
+# clean run is the go-ahead. Run from anywhere: `tools/npm-preflight.sh`. The `npm-packages`
+# workflow runs it before it packs; there LEPTON_PREFLIGHT_TRIAL=1 lets a version already on
+# npm through, to try the workflow itself.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 plugins=(plugin-os plugin-clipboard plugin-fs plugin-dialog)
 packages=(cli-linux-x64 cli-win32-x64 cli api "${plugins[@]}" create-lepton-app servo-linux-x64 appimage-runtime-linux-x64 setup-windows-x64)
-# Published from Windows first (docs/yayin.md): the Windows binary, and the packages with
+# Published from Windows first when two machines publish (docs/yayin.md, 4c): the Windows binary, and the packages with
 # no Linux-only half. plugin-os and plugin-fs have one each (`uname`, `openat2`), which
 # their prepublish tests only here, so they, the Linux binary, `cli` and create-lepton-app
 # go from here.
@@ -71,6 +73,10 @@ for package in "${packages[@]}"; do
   if published="$(npm view "$name@$version" version 2>/dev/null)" && [ -n "$published" ]; then
     if [[ " ${from_windows[*]} " == *" $package "* ]]; then
       echo "$name@$version: published from Windows"
+      continue
+    fi
+    if [ -n "${LEPTON_PREFLIGHT_TRIAL:-}" ]; then
+      echo "$name@$version: already on npm (trial: these packages cannot be published)"
       continue
     fi
     fail "$name@$version is already on npm; bump the version"
