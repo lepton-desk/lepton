@@ -54,7 +54,9 @@ jobs:
             Push-Location "packages/$package"
             foreach ($step in "install --frozen-lockfile", "run build", "run check", "test") {
               Write-Host "== $package`: pnpm $step"
-              pnpm $step.Split(" ")
+              # Splatted: pnpm is a script here, and an array would reach it as one argument.
+              $words = $step.Split(" ")
+              pnpm @words
               if ($LASTEXITCODE) { exit $LASTEXITCODE }
             }
             Pop-Location
