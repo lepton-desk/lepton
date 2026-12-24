@@ -367,6 +367,13 @@ Yeni:
 
 - Varsayılan WPE kalıyor; `"engine": "servo"` Linux'ta `build`/`run`/`dev`/`package`'ı `--servo` verilmiş gibi çalıştırıyor (`servo.rs` `configured`; native projede ve Windows'ta etkisiz). Varsayılanın değişmesi Servo'nun IME, pano ve Wayland eksikleri kapanınca yeniden konuşulacak. Testler: CLI 232 geçti; `deb::dpkg_names_the_owner_of_libc_where_it_exists` bu makinede değişiklikten önce de düşüyor (dpkg var, Debian veritabanı yok).
 
+## Kararlar ve setup.exe'nin CI sonucu (2026-12-25)
+
+- **Kapsam (kullanıcı):** Chromium gömülmeyecek; mobil şimdilik yok; macOS bilinçli olarak yok; WebKitGTK projeye girmeyecek. Linux'ta varsayılan WPE WebKit kalıyor. beta.3'ten sonra sıra: uygulama güncelleyicisi, sonra tepsi simgesi ve genel kısayollar (ikisi de önce tasarım).
+- **Motorlar (wpt.fyi, 2026-12-24, ortak ~129 bin dosya eşit ağırlıkta, kendi hesabımız):** Servo 0.9 %74 (CSS %60), WPE 2.55.2 %85 (CSS %83), Ladybird %85 (CSS %80), Chrome %95. Köprü hâlâ Servo 0.6'da. WPE'nin NVIDIA'daki davranışı ölçülmedi.
+- **`setup.exe` CI'da (run 51668864189, `df44582`):** kurulum, yeniden kurma, kaldırma ve temizlik denetimleri geçti; `3e0f17b`'den önce kurulum çıkış 5 ile düşüyordu. İşin kırmızı kalmasının nedeni `measure.ps1`'in başarıda çıkış kodu vermemesiydi (`588fa63`).
+- **`setup.exe`'de kalan:** MSI çakışması seçimi, tüm kullanıcılara kurulum, sihirbaz, `bundle.setup.compression` zstd, çalışan uygulamayı kapatma önerisi.
+
 ## Sağ tık menüsü: ölçülecekler (2026-10-25)
 
 - Servo, CI kitaplığıyla (run 40223407188): menü düz metinde Türkçe etiketlerle açılıyor, Kes/Kopyala/Yapıştır pasif, Tümünü seç etkin; **Tümünü seç seçiyor (kullanıcı ekranda denedi)**. Benim aynı anda yaptığım deneme kullanıcının denemesiyle çakıştı, geçersiz. Metin kutusu içi ve Kopyala henüz denenmedi.

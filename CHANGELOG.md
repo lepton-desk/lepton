@@ -17,6 +17,14 @@ both are listed here, though the Linux beta.2 core already answers them.
 
 ### Added
 
+- The `setup` format (`commands/setup.rs`, `zig/src/setup/`): `<bundle>-setup.exe`, Lepton's
+  own Windows installer, a Win32 program without a web engine and the app as a zip after
+  it. It installs for the user what the MSI installs (Settings → Apps, the Start menu
+  shortcut, link schemes, the notification name), staged beside the folder with every CRC
+  checked and swapped in by rename, and leaves an `uninstall.exe`; `/S` does either without a
+  window, which speaks English or Turkish. The program ships in the new
+  `@lepton-desk/setup-windows-x64` (`LEPTON_SETUP_PROGRAM` names another). CI installs,
+  opens, reinstalls and removes it (`tools/ci/windows/setup.ps1`). Not signed.
 - The `appimage` format (`commands/appimage.rs`): the AppDir as a squashfs behind
   AppImage/type2-runtime `20251108`'s `runtime-x86_64`, `<binary>-<version>-x86_64.AppImage`.
   The runtime ships unchanged in the new `@lepton-desk/appimage-runtime-linux-x64` (staged
@@ -123,6 +131,15 @@ both are listed here, though the Linux beta.2 core already answers them.
   `WebAssembly.Memory` is a `LinkError`: a Servo build with `wasm.threads` is warned about
   and goes on. Every template (19): `biome check` and `build` pass, the dev server sends
   both headers on and none off.
+- `"engine": "servo"` (`lepton.config.json`): `build`, `run`, `dev` and `package` go on as if
+  `--servo` were given, on Linux (`servo::configured`). `"wpe"` or no `engine` keeps WPE
+  WebKit, the default; no effect with `renderPath: "native"` or on Windows.
+- `servo.webgl2` (`lepton.config.json`, default off, as Servo 0.6 ships it): WebGL 2 in a
+  Servo build (`-Dservo-webgl2=true`, the bridge's new `lepton_servo_enable_webgl2`; an older
+  `liblepton_servo.so` does not link with it on). Two patches came with it: an sRGB image
+  texture no longer panics Servo's WebGL thread (`servo/patches/servo-webgl`), and
+  `generateMipmap` takes a texture of any size on WebGL 2, which gave `INVALID_OPERATION`
+  and sampled black (`servo/patches/servo-script`; measured with a test page).
 - Engine-neutral names for what `main.zig` and plugins use (API freeze for 0.2.0's native
   apps): `core.commands` (`checkedWith`, `pluginCommands`, `permissionList`, `HandlerError`,
   `PluginCommand`, `Later`, `takeLater`; `zig/src/commands.zig`) and `core.events`
