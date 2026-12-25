@@ -186,6 +186,9 @@ both are listed here, though the Linux beta.2 core already answers them.
 
 ### Fixed
 
+- Windows cut a window title at 170 bytes, and one cut inside a letter such as "ğ" was not
+  shown at all: the old title stayed. Up to 511 bytes now, cut at a character; the same cut
+  (`window/title.zig`) on Linux.
 - `"ask"` in `webPermissions`: a handler that threw left the request waiting for its minute;
   it is denied at once and the error reported. An answer after the minute was an unhandled
   rejection; it is dropped, and the request's `signal` (the new `permission.expired` event)

@@ -19,6 +19,7 @@
 //! Keys reach Servo by their DOM names (`keymap.zig`), the wheel as pixel deltas.
 
 const std = @import("std");
+const window_title = @import("../../../window/title.zig");
 const builtin = @import("builtin");
 const c = @import("c.zig").c;
 const x11 = @import("../../../window/linux/x11_window.zig");
@@ -492,7 +493,7 @@ pub const View = struct {
     /// Titles the window `title`, then follows the page's `document.title`, falling back
     /// to `title` whenever the page has none.
     pub fn setTitle(self: *View, title: []const u8) void {
-        const kept = title[0..@min(title.len, self.title.len - 1)];
+        const kept = window_title.cut(title, self.title.len - 1);
         @memcpy(self.title[0..kept.len], kept);
         self.title_len = kept.len;
         self.window.setTitle(kept);

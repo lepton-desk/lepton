@@ -155,6 +155,7 @@ test {
     _ = @import("render/scene.zig");
     _ = @import("render/atlas.zig");
     _ = @import("window/window.zig");
+    _ = @import("window/title.zig");
     _ = @import("window/linux/placement.zig");
     _ = @import("window/linux/gesture.zig");
     _ = @import("window/linux/wayland_shell.zig");

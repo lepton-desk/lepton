@@ -41,6 +41,7 @@ const record = @import("record.zig");
 const page_replay = @import("page_replay.zig");
 const bridge_replay = @import("bridge_replay.zig");
 const wire = @import("../../ipc/wire.zig");
+const names = @import("../../window/title.zig");
 
 /// The engine's request object: WebKit's or WebView2's, the same calls on both.
 const engine = @import("request.zig");
@@ -320,9 +321,7 @@ pub const Bridge = struct {
     /// for `window.title`, and sent to the page as the `window.title` event when it changed.
     /// Cut at a character to `max_title` bytes.
     pub fn showTitle(self: *Bridge, shown: []const u8) void {
-        var end = @min(shown.len, max_title);
-        while (end > 0 and end < shown.len and shown[end] & 0xc0 == 0x80) end -= 1;
-        const kept = shown[0..end];
+        const kept = names.cut(shown, max_title);
         if (std.mem.eql(u8, kept, self.title[0..self.title_len])) return;
         @memcpy(self.title[0..kept.len], kept);
         self.title_len = kept.len;

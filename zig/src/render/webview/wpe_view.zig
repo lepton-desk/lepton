@@ -37,6 +37,7 @@
 //! claim a frame it never saw.
 
 const std = @import("std");
+const window_title = @import("../../window/title.zig");
 
 const abi = @import("wpe_abi.zig");
 const platform_abi = @import("wpe_platform_abi.zig");
@@ -439,7 +440,7 @@ pub const View = struct {
     /// falling back to `title` whenever the page has none. Takes `self` by pointer: GLib
     /// keeps it for the signal's lifetime.
     pub fn setTitle(self: *View, title: []const u8) void {
-        const kept = fitTitle(title, self.title.len - 1);
+        const kept = window_title.cut(title, self.title.len - 1);
         @memcpy(self.title[0..kept.len], kept);
         self.title[kept.len] = 0;
         self.title_len = kept.len;
@@ -649,20 +650,4 @@ test "each application's web data is named after it, under the user's data direc
     try std.testing.expectEqual(@as(u16, 0o700), info.mode & 0o777);
     _ = linux.unlinkat(linux.AT.FDCWD, &data_directory, linux.AT.REMOVEDIR);
     _ = linux.unlinkat(linux.AT.FDCWD, &cache_directory, linux.AT.REMOVEDIR);
-}
-
-/// The longest prefix of `title` that fits `limit` bytes without splitting a UTF-8
-/// character: a title cut mid-character is not valid UTF-8, which GLib rejects.
-fn fitTitle(title: []const u8, limit: usize) []const u8 {
-    if (title.len <= limit) return title;
-    var end = limit;
-    while (end > 0 and (title[end] & 0xC0) == 0x80) end -= 1;
-    return title[0..end];
-}
-
-test "a long title is cut on a character boundary" {
-    try std.testing.expectEqualStrings("Notlar", fitTitle("Notlar", 255));
-    // "ş" is two bytes: a limit landing inside it keeps the character out.
-    try std.testing.expectEqualStrings("Ba", fitTitle("Baş", 3));
-    try std.testing.expectEqualStrings("Baş", fitTitle("Baş", 4));
 }
