@@ -180,7 +180,7 @@ See [`packages/api`](packages/api/README.md).
 | `packages/plugin-*` | plugins: `plugin-os`, `plugin-clipboard`, `plugin-fs`, `plugin-dialog` (TypeScript + Zig in one npm package, Linux and Windows halves) |
 | `packages/servo-linux-x64` | the experimental Servo engine's library (built in CI) |
 | `servo/` | Lepton's Servo bridge and the patches it carries |
-| `.github/workflows` | `zig` (core and plugins on Zig 0.16 and 0.17), `servo-bridge`, `windows` (a template app built, measured, packaged and installed on Windows Server 2025) |
+| `.github/workflows` | `zig` (core and plugins on Zig 0.16 and 0.17), `servo-bridge`, `wpe` (a template app opened and driven on WPE WebKit under a headless Wayland compositor), `windows` (a template app built, measured, packaged and installed on Windows Server 2025) |
 
 ```bash
 cargo test && cargo clippy --workspace --all-targets

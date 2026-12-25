@@ -4,8 +4,8 @@
 #
 # For an X11 window: Servo's (`--servo`; under Wayland it runs on XWayland), where
 # `"window": { "decorations": false }` takes the system's bar away. WPE WebKit's window
-# on Wayland cannot be driven from outside (no protocol lets another program click it),
-# and WPE does not yet leave the frame to the page: check its buttons by hand
+# on a real Wayland desktop cannot be driven from outside (wpe-window.sh does it on a
+# headless sway), and WPE does not yet leave the frame to the page: check its buttons by hand
 # (docs/durum.md lists what to click and what must happen).
 #
 # A project to run it on:

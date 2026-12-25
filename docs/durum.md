@@ -374,6 +374,8 @@ Yeni:
 - **`setup.exe` CI'da (run 51668864189, `df44582`):** kurulum, yeniden kurma, kaldırma ve temizlik denetimleri geçti; `3e0f17b`'den önce kurulum çıkış 5 ile düşüyordu. İşin kırmızı kalmasının nedeni `measure.ps1`'in başarıda çıkış kodu vermemesiydi (`588fa63`).
 - **`setup.exe`'de kalan:** MSI çakışması seçimi, tüm kullanıcılara kurulum, sihirbaz, `bundle.setup.compression` zstd, çalışan uygulamayı kapatma önerisi.
 - **`view` ve `examples/browser` (0.2.0, tasarım `docs/view.md`):** pencerenin içinde ayrı bir web sayfası; Electron'un 47'de kaldırdığı `BrowserView`'ın karşılığı, o ad alınmadı. Önce WebView2, Linux'ta Lepton'ın kendi WPE platformunu bekliyor, Servo'da `failed`. beta.3 çıkmadan kod yok; sırası güncelleyici, tepsi ve kısayollardan sonra.
+- **WPE penceresi CI'da (`wpe` iş akışı, run 51758790156, ~4 dk):** şablon uygulama ekransız sway altında açılıyor; app_id, sayfanın renginin ekranda olması, çekirdeğe gidiş dönüş, WebGL2 (yazılım), Türkçe yazma, tıklama, yeniden boyutlandırma, ikinci başlatmanın bağlantısı, kapanışın çıkış 0 olması, `localStorage`'ın kalması ve artık süreç olmaması denetleniyor. Gerçek GPU, NVIDIA, giriş yöntemi ve başlık çubuğu denetlenmiyor.
+- **Açık soru (WPE, GPU'suz sanal makine):** `--privileged` konteyner runner'ın ekran aygıtını gösterince WPE 2.54.6 hiç kare çizmedi (`eglCreateWaylandBufferFromImageWL is not available`), pencere boş kaldı. 3B hızlandırması olmayan sanal makinelerde de olabilir; denenmedi.
 
 ## Sağ tık menüsü: ölçülecekler (2026-10-25)
 
