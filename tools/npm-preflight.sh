@@ -4,7 +4,7 @@
 # Builds, tests and packs; publishes nothing. Exits non-zero at the first failure, so a
 # clean run is the go-ahead. Run from anywhere: `tools/npm-preflight.sh`. The `npm-packages`
 # workflow runs it before it packs; there LEPTON_PREFLIGHT_TRIAL=1 lets a version already on
-# npm through, to try the workflow itself.
+# npm through, its template history behind the templates too, to try the workflow itself.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -50,11 +50,19 @@ step "the template history is what this version ships"
 # template changed after that and published unsynced makes every untouched project look
 # edited on the next update (beta.2's copies were two changes behind, found 2026-10-23).
 assets="$root/crates/template_injector/assets"
+behind=""
 cmp -s "$assets/main.zig" "$assets/history/$version/main.zig" ||
-  fail "assets/history/$version/main.zig differs from assets/main.zig: copy it before publishing"
+  behind="assets/history/$version/main.zig differs from assets/main.zig"
 cmp -s "$assets/lepton-build.zig" "$assets/history/$version/build.zig" ||
-  fail "assets/history/$version/build.zig differs from assets/lepton-build.zig: copy it before publishing"
-echo "history/$version matches the templates"
+  behind="assets/history/$version/build.zig differs from assets/lepton-build.zig"
+if [ -z "$behind" ]; then
+  echo "history/$version matches the templates"
+elif [ -n "${LEPTON_PREFLIGHT_TRIAL:-}" ] && [ "$(npm view "@lepton-desk/cli@$version" version 2>/dev/null)" = "$version" ]; then
+  # Between releases the templates move on and the released version's history must not.
+  echo "$behind (trial: $version is already on npm)"
+else
+  fail "$behind: copy it before publishing"
+fi
 
 step "dist-tag"
 # Plain versions are `latest`, `-beta.N` is `beta` (0.2.0), `-rc.N` is `next` (1.0.0); npm 11
