@@ -38,6 +38,8 @@ jobs:
             wayland-protocols libxcb cairo libxkbcommon xz gcc rust \
             sway grim wtype jq imagemagick dbus mesa ttf-dejavu procps-ng
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # Arch gives sway CAP_SYS_NICE, which this container may not grant: it would not start.
+          setcap -r /usr/bin/sway
 
       - uses: actions/checkout@v4
 
