@@ -373,6 +373,7 @@ Yeni:
 - **Motorlar (wpt.fyi, 2026-12-24, ortak ~129 bin dosya eşit ağırlıkta, kendi hesabımız):** Servo 0.9 %74 (CSS %60), WPE 2.55.2 %85 (CSS %83), Ladybird %85 (CSS %80), Chrome %95. Köprü hâlâ Servo 0.6'da. WPE'nin NVIDIA'daki davranışı ölçülmedi.
 - **`setup.exe` CI'da (run 51668864189, `df44582`):** kurulum, yeniden kurma, kaldırma ve temizlik denetimleri geçti; `3e0f17b`'den önce kurulum çıkış 5 ile düşüyordu. İşin kırmızı kalmasının nedeni `measure.ps1`'in başarıda çıkış kodu vermemesiydi (`588fa63`).
 - **`setup.exe`'de kalan:** MSI çakışması seçimi, tüm kullanıcılara kurulum, sihirbaz, `bundle.setup.compression` zstd, çalışan uygulamayı kapatma önerisi.
+- **`view` ve `examples/browser` (0.2.0, tasarım `docs/view.md`):** pencerenin içinde ayrı bir web sayfası; Electron'un 47'de kaldırdığı `BrowserView`'ın karşılığı, o ad alınmadı. Önce WebView2, Linux'ta Lepton'ın kendi WPE platformunu bekliyor, Servo'da `failed`. beta.3 çıkmadan kod yok; sırası güncelleyici, tepsi ve kısayollardan sonra.
 
 ## Sağ tık menüsü: ölçülecekler (2026-10-25)
 
