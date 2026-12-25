@@ -138,6 +138,11 @@ fi
 if [ -n "$asking" ]; then
   app=$asking
   start asking
+  if until_true 30 titled 'PERM-WAIT click*'; then
+    say "     without a click: $(title)"
+    read -r x y w h < <(window | jq -r '.rect | "\(.x) \(.y) \(.width) \(.height)"')
+    "$build/click" $((x + w / 2)) $((y + h / 2)) 1600 1000 2>&1 | tee -a "$report"
+  fi
   if until_true 90 titled 'PERM *'; then say "     $(title)"; else fail "permissions: '$(title)'"; fi
   asked=$(title)
   has() { case " $asked " in *" $1 "*) ok "$2" ;; *) fail "$2: no '$1'" ;; esac; }
