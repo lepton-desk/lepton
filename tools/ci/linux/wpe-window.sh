@@ -145,7 +145,15 @@ if [ -n "$asking" ]; then
     "$build/click" $((x + w / 2)) $((y + h / 2)) 1600 1000 2>&1 | tee -a "$report"
   fi
   if until_true 10 titled 'PERM-WAIT prompt notifications'; then
-    shot prompt
+    # Open in the page is not yet on the screen: its backdrop darkens the page's corner.
+    shot prompt-at-once
+    read -r x y w h < <(window | jq -r '.rect | "\(.x) \(.y) \(.width) \(.height)"')
+    corner() {
+      shot prompt
+      magick "$out/prompt.png" -format "%[hex:p{$((x + 20)),$((y + h - 20))}]" info:
+    }
+    darkened() { [[ "$(corner)" != FFFFFF* ]]; }
+    if until_true 10 darkened; then ok "the prompt is on the screen: corner #$(corner)"; else fail "the prompt is not drawn"; fi
     # "Don't allow" has the focus: Tab to "Allow", Enter.
     wtype -s 500 -k Tab -s 200 -k Return 2>> "$out/wtype.log"
   else
