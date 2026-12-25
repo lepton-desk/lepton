@@ -14,10 +14,12 @@ test("the app is named, or the other site that asks", () => {
     body: "Use the camera\nUse the microphone",
     allow: "Allow",
     deny: "Don't allow",
+    lang: "en",
   });
   const unknown = promptText({ kinds: ["geolocation"] }, { ...page, language: "tr-TR" });
   assert.equal(unknown.title, "Notes izin istiyor");
   assert.equal(unknown.body, "Konumunu bilmek");
+  assert.equal(unknown.lang, "tr");
   const foreign = promptText({ kinds: ["camera"], origin: "https://maps.example" }, page);
   assert.equal(foreign.title, "https://maps.example is asking for permission");
   assert.equal(

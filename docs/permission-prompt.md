@@ -50,7 +50,7 @@ sayfanın DOM'una erişemez (farklı köken).
 ```ts
 permissionPrompt({
   remember: true, // aynı tür ve köken için cevabı sayfa yeniden yüklenene kadar tutar
-  text: ({ kinds, origin }) => ({ title, body, allow, deny }), // kendi metni
+  text: ({ kinds, origin }) => ({ title, body, allow, deny, lang: "tr" }), // kendi metni
 });
 ```
 
@@ -67,4 +67,8 @@ ekranı) uygulamanın işi, olmadan kalıcı izin vermek yanlış olur.
 - Pencere açmadan: sıra, iptal, `remember` ve metin tablosu SDK testlerinde.
 - CI'da `wpe` ve `windows` işlerinde: soru görünür, Tab ve Enter ile `granted`, süre
   dolunca kapanır, ekran görüntüsü saklanır.
-- Denenmedi: Esc, ekran okuyucu, koyu tema, çerçevedeki başka bir sitenin isteği.
+- Görünmez Edge'de denendi (2026-12-25): Esc reddediyor ve odağı geri veriyor; yalnız Enter reddediyor, Tab ve Enter izin
+  veriyor; koyu tema; erişilebilirlik ağacında ad, açıklama ve `modal`. Bulunan ve düzeltilen: uygulamanın
+  `div { display: none }` gibi bir stili pencereyi gizliyordu, harf aralığı ve yön gibi devralınan stiller içeri
+  sızıyordu, metnin dili (`lang`) yazılmıyordu, tuşlar uygulamanın kısayollarına da gidiyordu.
+- Denenmedi: gerçek bir ekran okuyucu, çerçevedeki başka bir sitenin isteği, kamera ile mikrofonun birlikte istenmesi.
