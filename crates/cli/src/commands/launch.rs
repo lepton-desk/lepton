@@ -105,6 +105,16 @@ fn grant_web_permissions(steps: &mut [Step], root: &Path, config: &str) -> Resul
             );
         }
     }
+    let for_servo = steps
+        .iter()
+        .any(|step| is_core_build(step) && super::window_shape::renders_in_servo(step));
+    let granted = granted_kinds(&pairs);
+    if for_servo && !granted.is_empty() {
+        eprintln!(
+            "lepton: webPermissions {} change nothing in Servo: it has these features off, so the page is never asked",
+            granted.join(", ")
+        );
+    }
     for step in steps.iter_mut() {
         if is_core_build(step) {
             step.args
@@ -112,6 +122,18 @@ fn grant_web_permissions(steps: &mut [Step], root: &Path, config: &str) -> Resul
         }
     }
     Ok(())
+}
+
+/// The kinds given anything but `deny`. In a Servo build none of them has an effect:
+/// notifications, geolocation, camera and microphone are preferences Servo 0.6 ships off
+/// (`dom_notification_enabled`, `dom_geolocation_enabled`, `dom_webrtc_enabled`,
+/// `dom_permissions_enabled`) and the bridge leaves them so.
+fn granted_kinds<K: AsRef<str>, P: AsRef<str>>(pairs: &[(K, P)]) -> Vec<String> {
+    pairs
+        .iter()
+        .filter(|(_, policy)| policy.as_ref() != "deny")
+        .map(|(kind, _)| format!("\"{}\"", kind.as_ref()))
+        .collect()
 }
 
 /// The kinds WebView2 has no permission for (`COREWEBVIEW2_PERMISSION_KIND`, WebView2.h:
@@ -404,7 +426,9 @@ mod tests {
 
 #[cfg(test)]
 mod naming_tests {
-    use super::{binary_name, grant_permissions, inert_on_windows, name_core, size_window};
+    use super::{
+        binary_name, grant_permissions, granted_kinds, inert_on_windows, name_core, size_window,
+    };
     use crate::commands::build::CORE_DIR;
     use lepton_orchestrator::testing::Failure;
     use lepton_orchestrator::{Step, assert_eq, ensure};
@@ -603,6 +627,11 @@ mod naming_tests {
         assert_eq!(
             inert_on_windows(&pairs),
             vec![String::from("pointer-lock"), String::from("xr")]
+        );
+        // Servo has none of them on.
+        assert_eq!(
+            granted_kinds(&pairs),
+            vec!["\"camera\"", "\"pointer-lock\"", "\"xr\""]
         );
         Ok(())
     }

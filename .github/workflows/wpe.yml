@@ -12,6 +12,7 @@ on:
       - "crates/**"
       - "packages/api/**"
       - "tools/ci/linux/**"
+      - "tools/ci/permission-page.ts"
       - ".github/workflows/wpe.yml"
   workflow_dispatch:
 
@@ -89,12 +90,24 @@ jobs:
           npm install --no-audit --no-fund
           NO_COLOR=1 "$lepton" build --linux
           ls -l src-lepton/zig-out/bin
+          # The same project again with "ask" in webPermissions and the page that is asked.
+          cp -r /tmp/ci-app/src-lepton/zig-out /tmp/ci-app-built
+          node -e '
+            const fs = require("fs");
+            const config = JSON.parse(fs.readFileSync("lepton.config.json", "utf8"));
+            config.permissions = [...new Set([...(config.permissions ?? []), "permission.respond"])];
+            config.webPermissions = { notifications: "ask", geolocation: "ask" };
+            fs.writeFileSync("lepton.config.json", JSON.stringify(config, null, 2) + "\n");
+          '
+          cp "$GITHUB_WORKSPACE/tools/ci/permission-page.ts" src/main.ts
+          NO_COLOR=1 "$lepton" build --linux
 
       - name: Open it and use it
         run: |
-          app=$(ls -d /tmp/ci-app/src-lepton/zig-out/bin/* | head -1)
+          app=$(ls -d /tmp/ci-app-built/bin/* | head -1)
+          asking=$(ls -d /tmp/ci-app/src-lepton/zig-out/bin/* | head -1)
           id=$(node -p 'require("/tmp/ci-app/lepton.config.json").identifier')
-          dbus-run-session -- tools/ci/linux/wpe-window.sh "$app" "$id" /tmp/report
+          dbus-run-session -- tools/ci/linux/wpe-window.sh "$app" "$id" /tmp/report "$asking"
 
       - uses: actions/upload-artifact@v4
         if: always()

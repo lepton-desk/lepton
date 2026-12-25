@@ -107,7 +107,11 @@ pub fn main(init: std.process.Init.Minimal) !void {
         // A camera-and-microphone request as the page is asked it.
         var log: core.webviewEvents.Log = .{};
         var payload: [core.webviewEvents.max_data]u8 = undefined;
-        _ = try log.emit("permission.request", core.webviewPermissions.requestPayload(5, &.{ .camera, .microphone }, &payload));
+        _ = try log.emit("permission.request", core.webviewPermissions.requestPayload(5, &.{ .camera, .microphone }, "", &payload));
+        _ = try log.emit("permission.request", core.webviewPermissions.requestPayload(6, &.{.geolocation}, "https://maps.example", &payload));
+        // Nobody answered the second in time.
+        std.mem.writeInt(u32, payload[0..4], 6, .little);
+        _ = try log.emit("permission.expired", payload[0..4]);
         var out: [512]u8 = undefined;
         try writeAll(try log.writeSince(0, &out));
         return;

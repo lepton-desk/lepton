@@ -4,13 +4,16 @@
 # its page drew, typing, a click, a resize, a second start with a link, closing, and what
 # is still there on the next start. The page is wpe-page.ts.
 #
-#   tools/ci/linux/wpe-window.sh <built app> <identifier> <out>
+#   tools/ci/linux/wpe-window.sh <built app> <identifier> <out> [<app with permission-page.ts>]
+#
+# The last one, when given, is opened after the first: its page is asked for notifications
+# (allowed) and for the location (never answered, so denied after a minute).
 #
 # Needs sway, grim, wtype, jq, ImageMagick, a C compiler with wayland-scanner and
 # wlr-protocols (click.c), and a session bus (`dbus-run-session`). It is not a real
 # desktop: no GPU, no input method, and no title bar of a compositor's own.
 set -u
-app=${1:?usage: wpe-window.sh <built app> <identifier> <out>} id=$2 out=$3
+app=${1:?usage: wpe-window.sh <built app> <identifier> <out>} id=$2 out=$3 asking=${4:-}
 mkdir -p "$out"
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-$(mktemp -d)}
 chmod 700 "$XDG_RUNTIME_DIR"
@@ -130,6 +133,22 @@ if wait_ready first 1; then
     swaymsg "[app_id=\"$id\"] kill" > /dev/null
     finish "the second close"
   fi
+fi
+
+if [ -n "$asking" ]; then
+  app=$asking
+  start asking
+  if until_true 90 titled 'PERM *'; then say "     $(title)"; else fail "permissions: '$(title)'"; fi
+  asked=$(title)
+  has() { case " $asked " in *" $1 "*) ok "$2" ;; *) fail "$2: no '$1'" ;; esac; }
+  has 'notifications=granted' "the page's own answer allowed notifications"
+  has 'state=granted' "Notification.permission says so"
+  has 'asked=notifications@unknown,geolocation@unknown' "each request reached the page once"
+  has 'geolocation=1' "an unanswered request is denied"
+  has 'expired=true' "the page is told that the minute is up"
+  has 'unhandled=none' "an answer after it does no harm"
+  swaymsg "[app_id=\"$id\"] kill" > /dev/null
+  finish "the asking window's close"
 fi
 
 left=$(pgrep -fc 'WPE(Web|Network|GPU)Process' || true)

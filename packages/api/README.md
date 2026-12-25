@@ -176,7 +176,9 @@ await onPermissionRequest(async ({ kinds }) => askInYourOwnDialog(kinds));
 
 `webPermissions` decides what a page may ask the engine for: `allow`, `deny`, or `ask`,
 which hands the request to `onPermissionRequest`. A kind not listed is denied, and a
-request nobody answers is denied after a minute. Allowed notifications are shown by the
+request nobody answers is denied after a minute: its `signal` aborts then, to take the
+prompt away. A handler that throws denies. `origin` says which site asks, on Windows only.
+Servo has none of these features on: nothing is asked there, whatever the setting. Allowed notifications are shown by the
 desktop. WebKit asks again on each request: remember an answer in the page if you want
 to.
 

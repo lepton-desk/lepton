@@ -157,12 +157,23 @@ fn ask(args: *c.ICoreWebView2PermissionRequestedEventArgs, kinds: []const policy
     }
     _ = args.lpVtbl.*.AddRef.?(args);
     slot.* = .{ .args = args, .deferral = deferral, .id = policy.nextId() };
-    var payload: [@import("../events.zig").max_data]u8 = undefined;
-    _ = owner.emit(policy.request_event, policy.requestPayload(slot.id, kinds, &payload)) catch {
+    // No timer, no question: unanswered, it would wait for ever.
+    if (!request.tryTimeoutOnce(answer_within_ms, &onUnanswered, timerData(slot.id))) {
         settle(slot, false);
         return;
+    }
+    var uri_buffer: [1024]u8 = undefined;
+    var wide: c.LPWSTR = null;
+    const uri = if (wv.ok(args.lpVtbl.*.get_Uri.?(args, &wide))) wv.takeString(wide, &uri_buffer) else "";
+    var payload: [@import("../events.zig").max_data]u8 = undefined;
+    _ = owner.emit(policy.request_event, policy.requestPayload(slot.id, kinds, policy.originOf(uri), &payload)) catch {
+        _ = answer(slot.id, false);
     };
-    request.timeoutOnce(answer_within_ms, &onUnanswered, @ptrFromInt(@as(usize, slot.id)));
+}
+
+/// The id a request's timer carries: never 0, so never null.
+fn timerData(id: u32) ?*anyopaque {
+    return @ptrFromInt(@as(usize, id));
 }
 
 fn settle(slot: *Asked, allow: bool) void {
@@ -178,7 +189,7 @@ fn settle(slot: *Asked, allow: bool) void {
 
 fn onUnanswered(data: ?*anyopaque) callconv(.c) c_int {
     const id: u32 = @intCast(@intFromPtr(data) & std.math.maxInt(u32));
-    _ = answer(id, false);
+    if (answer(id, false)) if (bridge) |owner| policy.tellExpired(owner, id);
     return 0;
 }
 
@@ -187,6 +198,8 @@ pub fn answer(id: u32, allow: bool) bool {
     for (&asked) |*slot| {
         if (slot.args != null and slot.id == id) {
             settle(slot, allow);
+            // Its timer too: the table is small, and answered requests filled it.
+            request.forgetTimeout(&onUnanswered, timerData(id));
             return true;
         }
     }

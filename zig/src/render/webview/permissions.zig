@@ -1,9 +1,10 @@
 //! What a page may ask the engine for — notifications, camera, microphone, location, … —
 //! decided by `lepton.config.json`'s `webPermissions` (user's decision, 2026-10-16):
 //! `allow`, `deny`, or `ask`, which hands the request to the page as a
-//! `permission.request` event (`u32` id, then the kinds, comma-separated) for the
-//! application to ask in its own interface and answer with `permission.respond`. A kind
-//! not listed is denied; a request nobody answers is denied after a minute.
+//! `permission.request` event (`u32` id, the kinds, comma-separated, then where the engine
+//! tells it a zero byte and the asking page's origin) for the application to ask in its
+//! own interface and answer with `permission.respond`. A kind not listed is denied; a
+//! request nobody answers is denied after a minute, and `permission.expired` says so.
 //!
 //! Measured before: with no handler WebKit denied every request without asking anyone
 //! (`Notification.requestPermission()` → `denied`, geolocation "User denied").
@@ -70,8 +71,9 @@ pub fn kindOfQuery(name: []const u8) ?Kind {
     return null;
 }
 
-/// `permission.request`'s payload: the id, then the kinds' names.
-pub fn requestPayload(id: u32, kinds: []const Kind, out: *[events.max_data]u8) []const u8 {
+/// `permission.request`'s payload: the id, the kinds' names, then a zero byte and `origin`
+/// unless it is empty (not known) or does not fit: half an origin would name another site.
+pub fn requestPayload(id: u32, kinds: []const Kind, origin: []const u8, out: *[events.max_data]u8) []const u8 {
     std.mem.writeInt(u32, out[0..4], id, .little);
     var used: usize = 4;
     for (kinds, 0..) |kind, index| {
@@ -83,7 +85,27 @@ pub fn requestPayload(id: u32, kinds: []const Kind, out: *[events.max_data]u8) [
         @memcpy(out[used..][0..name.len], name);
         used += name.len;
     }
+    if (origin.len != 0 and used + 1 + origin.len <= out.len) {
+        out[used] = 0;
+        @memcpy(out[used + 1 ..][0..origin.len], origin);
+        used += 1 + origin.len;
+    }
     return out[0..used];
+}
+
+/// The origin of an address: its scheme, host and port. Empty when it has none.
+pub fn originOf(uri: []const u8) []const u8 {
+    const scheme = std.mem.indexOf(u8, uri, "://") orelse return "";
+    const host = scheme + "://".len;
+    const end = std.mem.indexOfAnyPos(u8, uri, host, "/?#") orelse uri.len;
+    return if (end == host) "" else uri[0..end];
+}
+
+/// Tells the page that request `id` was denied unanswered, so its prompt can go.
+pub fn tellExpired(owner: *Bridge, id: u32) void {
+    var payload: [4]u8 = undefined;
+    std.mem.writeInt(u32, &payload, id, .little);
+    _ = owner.emit(events.permission_expired, &payload) catch {};
 }
 
 pub const request_event = events.permission_request;
@@ -228,8 +250,10 @@ fn ask(request: ?*anyopaque, kinds: []const Kind) void {
     slot.* = .{ .request = e_ref(request), .id = next_id };
     // Never 0: the timer carries the id as its data pointer, and null means nothing.
     next_id = if (next_id == std.math.maxInt(u32)) 1 else next_id + 1;
+    // No origin: WebKit's requests carry none (2.54; `WebKitUserMediaPermissionRequest.cpp`
+    // drops the ones it is given).
     var payload: [events.max_data]u8 = undefined;
-    _ = owner.emit(request_event, requestPayload(slot.id, kinds, &payload)) catch {
+    _ = owner.emit(request_event, requestPayload(slot.id, kinds, "", &payload)) catch {
         settle(slot, false);
         return;
     };
@@ -247,7 +271,7 @@ fn settle(slot: *Asked, allow: bool) void {
 /// a request answered in time, whose slot now holds another, is left alone.
 fn onUnanswered(data: ?*anyopaque) callconv(.c) c_int {
     const id: u32 = @intCast(@intFromPtr(data) & std.math.maxInt(u32));
-    _ = answer(id, false);
+    if (answer(id, false)) if (bridge) |owner| tellExpired(owner, id);
     return 0;
 }
 
@@ -301,11 +325,23 @@ test "a request of several kinds gets the strictest policy" {
 
 test "the page is told the id and the kinds" {
     var out: [events.max_data]u8 = undefined;
-    const payload = requestPayload(3, &.{ .camera, .microphone }, &out);
+    const payload = requestPayload(3, &.{ .camera, .microphone }, "", &out);
     try std.testing.expectEqual(@as(u32, 3), std.mem.readInt(u32, payload[0..4], .little));
     try std.testing.expectEqualStrings("camera,microphone", payload[4..]);
     try std.testing.expectEqual(Kind.@"storage-access", kindOfQuery("storage-access").?);
     try std.testing.expect(kindOfQuery("midi") == null);
+}
+
+test "the page is told who asks, whole or not at all" {
+    var out: [events.max_data]u8 = undefined;
+    const payload = requestPayload(3, &.{.camera}, "https://example.org:8443", &out);
+    try std.testing.expectEqualStrings("camera\x00https://example.org:8443", payload[4..]);
+    const long = "https://" ++ @as([events.max_data]u8, @splat('a'));
+    try std.testing.expectEqualStrings("camera", requestPayload(3, &.{.camera}, long, &out)[4..]);
+    try std.testing.expectEqualStrings("https://example.org:8443", originOf("https://example.org:8443/a?b=c://d"));
+    try std.testing.expectEqualStrings("https://example.org", originOf("https://example.org"));
+    try std.testing.expectEqualStrings("", originOf("about:blank"));
+    try std.testing.expectEqualStrings("", originOf("file:///home"));
 }
 
 test "the permission callbacks are compiled" {

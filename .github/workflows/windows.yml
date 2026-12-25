@@ -372,6 +372,39 @@ jobs:
           }
           if ($failed) { exit 1 }
 
+      # "ask" in webPermissions, in a real window (tools/ci/permission-page.ts): notifications
+      # allowed by the page, the location never answered and so denied after a minute.
+      - name: Permission requests
+        if: ${{ !cancelled() }}
+        run: |
+          $lepton = "$env:GITHUB_WORKSPACE\target\release\lepton.exe"
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\report" | Out-Null
+          # The app the step above made: its packages are installed.
+          Set-Location "$env:RUNNER_TEMP\wasm-app"
+          Copy-Item "$env:GITHUB_WORKSPACE\tools\ci\permission-page.ts" src/main.ts -Force
+          $config = Get-Content lepton.config.json -Raw | ConvertFrom-Json
+          $config.permissions = @($config.permissions) + @("permission.respond")
+          $config | Add-Member -NotePropertyName webPermissions -NotePropertyValue ([pscustomobject]@{ notifications = "ask"; geolocation = "ask" }) -Force
+          $config | ConvertTo-Json -Depth 20 | Set-Content lepton.config.json -Encoding utf8NoBOM
+          & $lepton build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = (Get-ChildItem src-lepton\zig-out\bin\*.exe | Select-Object -First 1).FullName
+          $process = Start-Process $exe -PassThru
+          $title = ""
+          for ($i = 0; $i -lt 180 -and -not $title.StartsWith("PERM "); $i++) {
+            Start-Sleep -Milliseconds 500
+            $process.Refresh()
+            $title = "$($process.MainWindowTitle)"
+          }
+          $title | Tee-Object -FilePath "$env:RUNNER_TEMP\report\permissions.txt"
+          [void]$process.CloseMainWindow()
+          if (-not $process.WaitForExit(10000)) { Stop-Process -Id $process.Id -Force }
+          $failed = $false
+          foreach ($part in "notifications=granted", "state=granted", "asked=notifications@http", ",geolocation@http", "geolocation=1", "expired=true", "unhandled=none") {
+            if (-not $title.Contains($part)) { "FAIL: no $part"; $failed = $true }
+          }
+          if ($failed) { exit 1 }
+
       # What a Lepton app costs in memory, as Task Manager's Memory column counts it: the
       # same template as a web view app and as a native one, each packaged and run by
       # `lepton package --verify` (the tree's private working set after 3 s).

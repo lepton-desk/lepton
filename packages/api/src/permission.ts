@@ -8,12 +8,14 @@
  * `permission.respond` in `permissions`; a request nobody answers is denied after a
  * minute.
  *
+ * WPE WebKit and WebView2 ask; Servo has none of these features on, so nothing asks there.
+ *
  * @module
  */
 
-import { invoke } from "./core.ts";
+import { InvokeError, invoke } from "./core.ts";
 import { listen, type UnlistenFn } from "./event.ts";
-import { decodePermissionRequest } from "./payloads.ts";
+import { decodePermissionExpired, decodePermissionRequest } from "./payloads.ts";
 
 /** What `webPermissions` can name. */
 export type PermissionKind =
@@ -31,6 +33,13 @@ export interface PermissionRequest {
   readonly id: number;
   /** One kind, or two for a page asking for camera and microphone at once. */
   readonly kinds: readonly PermissionKind[];
+  /**
+   * The origin that asks (`https://example.org`): another than `location.origin` is a page
+   * in a frame. Only WebView2 tells it; absent on WPE WebKit, and when it is very long.
+   */
+  readonly origin?: string;
+  /** Aborted when the minute is up and the request was denied: take the prompt away. */
+  readonly signal: AbortSignal;
 }
 
 /** Answers request `id`. Rejects with `failed` when it is no longer waiting. */
@@ -41,13 +50,49 @@ export async function respond(id: number, allow: boolean): Promise<void> {
   await invoke("permission.respond", argument);
 }
 
-/** Calls `decide` for every request set to `"ask"` and answers with what it returns. */
-export function onPermissionRequest(
+/**
+ * Calls `decide` for every request set to `"ask"` and answers with what it returns. When
+ * `decide` throws or rejects, the request is denied at once and the error is reported as an
+ * uncaught one (`reportError`). An answer after the minute is dropped.
+ */
+export async function onPermissionRequest(
   decide: (request: PermissionRequest) => boolean | Promise<boolean>,
 ): Promise<UnlistenFn> {
-  return listen("permission.request", (event) => {
+  const waiting = new Map<number, AbortController>();
+  const answer = async (request: PermissionRequest): Promise<void> => {
+    let allow = false;
+    try {
+      allow = await decide(request);
+    } catch (error) {
+      reportError(error);
+    }
+    waiting.delete(request.id);
+    await respondIfWaiting(request.id, allow);
+  };
+  const stopExpired = await listen("permission.expired", (event) => {
+    const id = decodePermissionExpired(event);
+    if (id === undefined) return;
+    waiting.get(id)?.abort();
+    waiting.delete(id);
+  });
+  const stopRequests = await listen("permission.request", (event) => {
     const request = decodePermissionRequest(event);
     if (request === undefined) return;
-    void Promise.resolve(decide(request)).then((allow) => respond(request.id, allow));
+    const expired = new AbortController();
+    waiting.set(request.id, expired);
+    void answer({ ...request, signal: expired.signal });
   });
+  return () => {
+    stopRequests();
+    stopExpired();
+  };
+}
+
+/** {@link respond}, except that a request no longer waiting (its minute was up) is fine. */
+async function respondIfWaiting(id: number, allow: boolean): Promise<void> {
+  try {
+    await respond(id, allow);
+  } catch (error) {
+    if (!(error instanceof InvokeError && error.reason === "failed")) throw error;
+  }
 }
