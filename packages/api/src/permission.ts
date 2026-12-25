@@ -3,7 +3,8 @@
  *
  * When `lepton.config.json` sets a kind to `"ask"` in `webPermissions`
  * (`"webPermissions": { "camera": "ask" }`), the request comes here instead of being
- * decided: show your own prompt and return whether to allow it. `"allow"` and `"deny"`
+ * decided: `onPermissionRequest(permissionPrompt())` asks in a ready-made dialog, or show
+ * your own prompt and return whether to allow it. `"allow"` and `"deny"`
  * never reach the page, and a kind not listed is denied. Answering needs
  * `permission.respond` in `permissions`; a request nobody answers is denied after a
  * minute.
@@ -16,6 +17,9 @@
 import { InvokeError, invoke } from "./core.ts";
 import { listen, type UnlistenFn } from "./event.ts";
 import { decodePermissionExpired, decodePermissionRequest } from "./payloads.ts";
+import { decider, type PromptOptions, pageText, showDialog } from "./prompt.ts";
+
+export type { PromptOptions, PromptText } from "./prompt.ts";
 
 /** What `webPermissions` can name. */
 export type PermissionKind =
@@ -86,6 +90,18 @@ export async function onPermissionRequest(
     stopRequests();
     stopExpired();
   };
+}
+
+/**
+ * The ready-made prompt: `await onPermissionRequest(permissionPrompt())`. A dialog in the
+ * page, light or dark as the system is, in Turkish or English, that says who asks for what.
+ * One at a time, the others wait; "Don't allow" has the focus and Esc denies; it goes away
+ * when the request's minute is up.
+ */
+export function permissionPrompt(
+  options: PromptOptions = {},
+): (request: PermissionRequest) => Promise<boolean> {
+  return decider(options, showDialog, options.text ?? pageText);
 }
 
 /** {@link respond}, except that a request no longer waiting (its minute was up) is fine. */

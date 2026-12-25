@@ -17,6 +17,9 @@ both are listed here, though the Linux beta.2 core already answers them.
 
 ### Added
 
+- `permissionPrompt()` in `@lepton-desk/api/permission`: a ready-made dialog for `"ask"`,
+  drawn by the page (`src/prompt.ts`), one at a time, gone when the minute is up.
+- `PermissionRequest.origin`: which site asks. WebView2 only; WebKit 2.54 does not tell.
 - The `setup` format (`commands/setup.rs`, `zig/src/setup/`): `<bundle>-setup.exe`, Lepton's
   own Windows installer, a Win32 program without a web engine and the app as a zip after
   it. It installs for the user what the MSI installs (Settings → Apps, the Start menu
@@ -182,6 +185,13 @@ both are listed here, though the Linux beta.2 core already answers them.
 
 ### Fixed
 
+- `"ask"` in `webPermissions`: a handler that threw left the request waiting for its minute;
+  it is denied at once and the error reported. An answer after the minute was an unhandled
+  rejection; it is dropped, and the request's `signal` (the new `permission.expired` event)
+  says when the minute is up. On Windows each answered request kept one of 16 timers for
+  its minute, so a seventeenth unanswered one was never denied (`webview2/request.zig`).
+- `lepton build --servo` says that `webPermissions` changes nothing there: Servo 0.6 ships
+  notifications, location, camera and microphone off.
 - setup.exe called itself damaged (exit 5) on a Windows account with no
   `%LOCALAPPDATA%\Programs`, which is every one where nothing was installed per user yet:
   `SHGetKnownFolderPath` answers a missing folder with an error unless given

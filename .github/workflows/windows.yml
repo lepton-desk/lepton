@@ -373,7 +373,8 @@ jobs:
           if ($failed) { exit 1 }
 
       # "ask" in webPermissions, in a real window (tools/ci/permission-page.ts): notifications
-      # allowed by the page, the location never answered and so denied after a minute.
+      # allowed in the ready-made prompt, the location never answered and so denied after a
+      # minute.
       - name: Permission requests
         if: ${{ !cancelled() }}
         run: |
@@ -389,18 +390,28 @@ jobs:
           & $lepton build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $exe = (Get-ChildItem src-lepton\zig-out\bin\*.exe | Select-Object -First 1).FullName
+          . "$env:GITHUB_WORKSPACE\tools\ci\windows\input.ps1"
           $process = Start-Process $exe -PassThru
           $title = ""
+          for ($i = 0; $i -lt 60 -and -not $title.StartsWith("PERM-WAIT prompt notifications"); $i++) {
+            Start-Sleep -Milliseconds 500
+            $title = TitleOf (AppWindow $process.Id)
+          }
+          "before the answer: $title"
+          $window = AppWindow $process.Id
+          Front $window
+          & "$env:GITHUB_WORKSPACE\tools\ci\windows\window-facts.ps1" -Id $process.Id -Handle $window -Shot "$env:RUNNER_TEMP\report\prompt.png" | Out-Null
+          # "Don't allow" has the focus: Tab to "Allow", Enter.
+          Key 0x09; Key 0x0D
           for ($i = 0; $i -lt 180 -and -not $title.StartsWith("PERM "); $i++) {
             Start-Sleep -Milliseconds 500
-            $process.Refresh()
-            $title = "$($process.MainWindowTitle)"
+            $title = TitleOf (AppWindow $process.Id)
           }
           $title | Tee-Object -FilePath "$env:RUNNER_TEMP\report\permissions.txt"
           [void]$process.CloseMainWindow()
           if (-not $process.WaitForExit(10000)) { Stop-Process -Id $process.Id -Force }
           $failed = $false
-          foreach ($part in "notifications=granted", "state=granted", "asked=notifications@http", ",geolocation@http", "geolocation=1", "expired=true", "unhandled=none") {
+          foreach ($part in "notifications=granted", "state=granted", "asked=notifications@http", ",geolocation@http", "geolocation=1", "expired=true", "prompts=2", "left=0", "unhandled=none") {
             if (-not $title.Contains($part)) { "FAIL: no $part"; $failed = $true }
           }
           if ($failed) { exit 1 }

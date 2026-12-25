@@ -170,15 +170,22 @@ expected; at most four a second), `finished` (path), `failed` (message).
 ```
 
 ```ts
-import { onPermissionRequest } from "@lepton-desk/api/permission";
-await onPermissionRequest(async ({ kinds }) => askInYourOwnDialog(kinds));
+import { onPermissionRequest, permissionPrompt } from "@lepton-desk/api/permission";
+await onPermissionRequest(permissionPrompt());
+// or your own: await onPermissionRequest(async ({ kinds }) => askInYourOwnDialog(kinds));
 ```
+
+`permissionPrompt()` is a dialog in the page, English or Turkish, light or dark. It asks each
+time; `{ remember: true }` keeps an answer until the page loads again, `{ text }` takes your
+own words.
 
 `webPermissions` decides what a page may ask the engine for: `allow`, `deny`, or `ask`,
 which hands the request to `onPermissionRequest`. A kind not listed is denied, and a
 request nobody answers is denied after a minute: its `signal` aborts then, to take the
 prompt away. A handler that throws denies. `origin` says which site asks, on Windows only.
-Servo has none of these features on: nothing is asked there, whatever the setting. Allowed notifications are shown by the
+Servo has none of these features on: nothing is asked there, whatever the setting.
+On Linux call `Notification.requestPermission()` from a click: WebKit refuses it unasked
+otherwise. Allowed notifications are shown by the
 desktop. WebKit asks again on each request: remember an answer in the page if you want
 to.
 

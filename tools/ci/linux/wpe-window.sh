@@ -7,7 +7,8 @@
 #   tools/ci/linux/wpe-window.sh <built app> <identifier> <out> [<app with permission-page.ts>]
 #
 # The last one, when given, is opened after the first: its page is asked for notifications
-# (allowed) and for the location (never answered, so denied after a minute).
+# (allowed in the ready-made prompt) and for the location (never answered, so denied after
+# a minute).
 #
 # Needs sway, grim, wtype, jq, ImageMagick, a C compiler with wayland-scanner and
 # wlr-protocols (click.c), and a session bus (`dbus-run-session`). It is not a real
@@ -143,14 +144,23 @@ if [ -n "$asking" ]; then
     read -r x y w h < <(window | jq -r '.rect | "\(.x) \(.y) \(.width) \(.height)"')
     "$build/click" $((x + w / 2)) $((y + h / 2)) 1600 1000 2>&1 | tee -a "$report"
   fi
+  if until_true 10 titled 'PERM-WAIT prompt notifications'; then
+    shot prompt
+    # "Don't allow" has the focus: Tab to "Allow", Enter.
+    wtype -s 500 -k Tab -s 200 -k Return 2>> "$out/wtype.log"
+  else
+    fail "no prompt for notifications: '$(title)'"
+  fi
   if until_true 90 titled 'PERM *'; then say "     $(title)"; else fail "permissions: '$(title)'"; fi
   asked=$(title)
   has() { case " $asked " in *" $1 "*) ok "$2" ;; *) fail "$2: no '$1'" ;; esac; }
-  has 'notifications=granted' "the page's own answer allowed notifications"
+  has 'notifications=granted' "Tab and Enter in the prompt allowed notifications"
   has 'state=granted' "Notification.permission says so"
   has 'asked=notifications@unknown,geolocation@unknown' "each request reached the page once"
   has 'geolocation=1' "an unanswered request is denied"
   has 'expired=true' "the page is told that the minute is up"
+  has 'prompts=2' "a prompt was drawn for each"
+  has 'left=0' "the unanswered one went away"
   has 'unhandled=none' "an answer after it does no harm"
   swaymsg "[app_id=\"$id\"] kill" > /dev/null
   finish "the asking window's close"
