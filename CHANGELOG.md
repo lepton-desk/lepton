@@ -8,6 +8,7 @@ page; the GitHub release of each version has the downloads.
 Versions follow [SemVer](https://semver.org). A version is first published as
 `X.Y.Z-beta.N` under npm's `beta` tag and then as `X.Y.Z` under `latest`; the last beta
 of a version freezes its API, and fixes after it go into `X.Y.Z` and its patches.
+0.1.9-beta.3 is the exception: it is `latest` too, because 0.1.8 runs on Linux only.
 
 ## 0.1.9-beta.3 *not released*
 
