@@ -1,0 +1,98 @@
+# A template app on WPE WebKit, Linux's default engine: built and packaged as a developer's
+# is, then opened and driven under a headless Wayland compositor
+# (`tools/ci/linux/wpe-window.sh`). Arch, because it packages the current WPE WebKit.
+# Not a real desktop and not a GPU: see the script.
+name: wpe
+
+on:
+  push:
+    branches: [trunk, "ci/**"]
+    paths:
+      - "zig/**"
+      - "crates/**"
+      - "packages/api/**"
+      - "tools/ci/linux/**"
+      - ".github/workflows/wpe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the run before it pointless: stop that one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  window:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container:
+      image: archlinux:base
+      # WebKit's processes share buffers through /dev/shm; Docker's own is 64 MB.
+      options: --shm-size=1g
+    steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed git nodejs npm pnpm pkgconf wpewebkit wayland \
+            wayland-protocols libxcb cairo libxkbcommon xz gcc rust \
+            sway grim wtype jq imagemagick dbus mesa ttf-dejavu procps-ng
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/checkout@v4
+
+      - name: Zig 0.16
+        run: |
+          curl -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz"
+          mkdir -p /opt/zig && tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1
+          echo /opt/zig >> "$GITHUB_PATH"
+
+      - name: CLI
+        run: cargo build --release --locked --bin lepton
+
+      # The SDK from this checkout: the CLI's own version may not be on npm yet.
+      - name: Template app
+        run: |
+          pnpm --dir packages/api install --frozen-lockfile
+          pnpm --dir packages/api run build
+          cd /tmp
+          lepton="$GITHUB_WORKSPACE/target/release/lepton"
+          "$lepton" new ci-app --template vanilla-ts --target webview --package-manager npm --owner ci --non-interactive
+          cd ci-app
+          node -e '
+            const fs = require("fs");
+            const edit = (file, change) => {
+              const value = JSON.parse(fs.readFileSync(file, "utf8"));
+              change(value);
+              fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n");
+            };
+            edit("package.json", (pkg) => {
+              for (const group of ["dependencies", "devDependencies"]) {
+                for (const lib of ["api", "cli"]) {
+                  const name = `@lepton-desk/${lib}`;
+                  if (pkg[group]?.[name]) pkg[group][name] = `file:${process.env.GITHUB_WORKSPACE}/packages/${lib}`;
+                }
+              }
+            });
+            edit("lepton.config.json", (config) => {
+              config.deepLinks = ["leptonci"];
+              config.permissions = [...new Set([...(config.permissions ?? []), "window.state"])];
+            });
+          '
+          cp "$GITHUB_WORKSPACE/tools/ci/linux/wpe-page.ts" src/main.ts
+          npm install --no-audit --no-fund
+          NO_COLOR=1 "$lepton" build --linux
+          ls -l src-lepton/zig-out/bin
+
+      - name: Open it and use it
+        run: |
+          app=$(ls -d /tmp/ci-app/src-lepton/zig-out/bin/* | head -1)
+          id=$(node -p 'require("/tmp/ci-app/lepton.config.json").identifier')
+          dbus-run-session -- tools/ci/linux/wpe-window.sh "$app" "$id" /tmp/report
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wpe
+          path: /tmp/report
+          if-no-files-found: warn
