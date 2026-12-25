@@ -91,9 +91,17 @@ fn named(clause: &str, text: &str) -> Vec<String> {
     list.trim_end_matches('}')
         .split(',')
         .map(str::trim)
-        .filter(|name| !name.is_empty() && !name.starts_with("type "))
-        .filter_map(|name| name.split_whitespace().next())
-        .map(str::to_owned)
+        .filter(|name| !name.starts_with("type "))
+        .filter_map(|name| {
+            let mut words = name.split_whitespace();
+            let imported = words.next()?;
+            let local = words.nth(1).unwrap_or(imported);
+            // A capital is a class or an enum when it is made or read, else a type.
+            let is_type = imported.starts_with(char::is_uppercase)
+                && !text.contains(&format!("new {local}"))
+                && members(text, local).is_empty();
+            (!is_type).then(|| imported.to_owned())
+        })
         .collect()
 }
 
@@ -122,26 +130,14 @@ fn members(text: &str, alias: &str) -> Vec<String> {
     found.into_iter().collect()
 }
 
-/// The names in `invoke("name"` and `invoke<T>("name"`.
-pub fn invoked(text: &str) -> Vec<String> {
-    text.match_indices("invoke")
-        .filter_map(|(at, word)| {
-            let rest = &text[at + word.len()..];
-            // A type argument may hold parentheses of its own; a name follows its `>(`.
-            let rest = if rest.starts_with('<') {
-                &rest[rest.find(">(")? + 1..]
-            } else {
-                rest
-            };
-            let rest = rest.strip_prefix('(')?.trim_start();
-            let quote = rest
-                .chars()
-                .next()
-                .filter(|c| matches!(c, '"' | '\'' | '`'))?;
-            let name = &rest[1..];
-            Some(name[..name.find(quote)?].to_owned())
-        })
-        .collect()
+/// Whether `text` has `name` as a string of its own. Not only in `invoke("name")`: generated
+/// bindings call `invoke` by another name (tauri-specta's `__TAURI_INVOKE`).
+pub fn quotes(text: &str, name: &str) -> bool {
+    text.match_indices(name).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        before.is_some_and(|c| matches!(c, '"' | '\'' | '`'))
+            && text[at + name.len()..].chars().next() == before
+    })
 }
 
 /// The functions under `#[tauri::command]`, with the line of each.
@@ -249,14 +245,14 @@ pub fn sources(
 
 #[cfg(test)]
 mod tests {
-    use super::{commands, imports, invoked};
-    use lepton_orchestrator::assert_eq;
+    use super::{commands, imports, quotes};
     use lepton_orchestrator::testing::Failure;
+    use lepton_orchestrator::{assert_eq, ensure};
 
     #[test]
     fn imports_are_read_over_lines_and_types_left_out() -> Result<(), Failure> {
         let found = imports(
-            "import type { Event } from \"@tauri-apps/api/event\";\nimport {\n  open as pick,\n  type SaveDialogOptions,\n  save,\n} from \"@tauri-apps/plugin-dialog\";\nconst os = await import('@tauri-apps/plugin-os');\n",
+            "import type { Event } from \"@tauri-apps/api/event\";\nimport {\n  open as pick,\n  type SaveDialogOptions,\n  save,\n} from \"@tauri-apps/plugin-dialog\";\nconst os = await import('@tauri-apps/plugin-os');\nimport { Theme as T, Channel } from '@tauri-apps/api/core';\nnew Channel();\n",
         );
         let read: Vec<(&str, Vec<&str>, usize)> = found
             .iter()
@@ -272,7 +268,8 @@ mod tests {
             read,
             vec![
                 ("plugin-dialog", vec!["open", "save"], 6),
-                ("plugin-os", vec!["import()"], 7)
+                ("plugin-os", vec!["import()"], 7),
+                ("api/core", vec!["Channel"], 8),
             ]
         );
         Ok(())
@@ -286,12 +283,9 @@ mod tests {
             ),
             vec![(3, "save_all".to_owned())]
         );
-        assert_eq!(
-            invoked(
-                "invoke('a'); invoke<Array<string>>( \"b\"); invoke(name); invoke<() => void>(`c`)"
-            ),
-            vec!["a", "b", "c"]
-        );
+        let page = "greet: () => __TAURI_INVOKE<string>('greet'), saveAll: 1";
+        ensure!(quotes(page, "greet"), "a generated binding calls it");
+        ensure!(!quotes(page, "save"), "part of a word is not a call");
         Ok(())
     }
 }

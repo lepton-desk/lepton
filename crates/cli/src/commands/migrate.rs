@@ -50,7 +50,7 @@ impl Effort {
         match self {
             Self::Same => "Same name, another import",
             Self::Changes => "Changes form",
-            Self::ByHand => "Written again in Zig",
+            Self::ByHand => "Written again in Zig (src-lepton/main.zig)",
             Self::Missing => "Not in Lepton",
         }
     }
@@ -141,7 +141,11 @@ fn lines(survey: &Survey, report: &Report) -> Vec<String> {
             } else {
                 format!("  ({})", finding.place)
             };
-            let line = format!("    {:<width$}  {}{place}", finding.name, finding.note);
+            let line = if finding.note.is_empty() {
+                format!("    {:<width$}{place}", finding.name)
+            } else {
+                format!("    {:<width$}  {}{place}", finding.name, finding.note)
+            };
             out.push(line.trim_end().to_owned());
         }
     }

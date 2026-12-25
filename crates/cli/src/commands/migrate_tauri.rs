@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::CliError;
 use super::migrate::{Effort, Finding, Survey};
-use super::migrate_source::{commands, imports, invoked, page_sources, read, sources};
+use super::migrate_source::{commands, imports, page_sources, quotes, read, sources};
 
 /// A `@tauri-apps` module with a counterpart. A name in neither list has none.
 struct Module {
@@ -25,7 +25,9 @@ struct Module {
 
 const WINDOW: &str = "@lepton-desk/api/window: functions for the one window (close, minimize, maximize, startDragging, title, state)";
 
-const MODULES: [Module; 9] = [
+const FOLDER: &str = "baseDir in @lepton-desk/plugin-fs names the folder; its path is not told";
+
+const MODULES: [Module; 10] = [
     Module {
         from: &["api/core", "api/tauri"],
         to: "@lepton-desk/api/core",
@@ -78,6 +80,24 @@ const MODULES: [Module; 9] = [
             ("getCurrentWebviewWindow", WINDOW),
             ("getCurrent", WINDOW),
             ("appWindow", WINDOW),
+        ],
+    },
+    Module {
+        from: &["api/path"],
+        to: "@lepton-desk/plugin-fs",
+        same: &[],
+        changed: &[
+            (
+                "join",
+                "\"/\" between the parts; @lepton-desk/plugin-fs takes it on every system",
+            ),
+            ("appDataDir", FOLDER),
+            ("appConfigDir", FOLDER),
+            ("appCacheDir", FOLDER),
+            ("homeDir", FOLDER),
+            ("documentDir", FOLDER),
+            ("downloadDir", FOLDER),
+            ("desktopDir", FOLDER),
         ],
     },
     Module {
@@ -256,6 +276,14 @@ pub fn survey(root: &Path) -> Result<Survey, CliError> {
         })?;
 
     let mut survey = Survey::default();
+    for system in ["windows", "linux"] {
+        let name = format!("tauri.{system}.conf.json");
+        if core.join(&name).exists() {
+            survey
+                .unread
+                .push(format!("src-tauri/{name}: what it changes on {system}"));
+        }
+    }
     let manifest = read(&core.join("Cargo.toml"), root, &mut survey.unread).unwrap_or_default();
     let page = page_sources(root, &mut survey.unread);
     let rust = sources(&core.join("src"), &["rs"], root, &mut survey.unread);
@@ -297,12 +325,10 @@ pub fn survey(root: &Path) -> Result<Survey, CliError> {
         if module(&format!("plugin-{name}")).is_some() {
             continue;
         }
-        let (effort, note) = PLUGINS
-            .iter()
-            .find(|(known, _, _)| *known == name)
-            .map_or((Effort::Missing, "no counterpart"), |(_, effort, note)| {
-                (*effort, *note)
-            });
+        let (effort, note) = PLUGINS.iter().find(|(known, _, _)| *known == name).map_or(
+            (Effort::Missing, "no counterpart known"),
+            |(_, effort, note)| (*effort, *note),
+        );
         survey.findings.push(Finding {
             effort,
             name: format!("tauri-plugin-{name}"),
@@ -310,18 +336,13 @@ pub fn survey(root: &Path) -> Result<Survey, CliError> {
             place,
         });
     }
-    let called: BTreeSet<String> = page.iter().flat_map(|(_, text)| invoked(text)).collect();
     for (place, text) in &rust {
         for (line, name) in commands(text) {
-            let note = if called.contains(&name) {
-                "a command in src-lepton/main.zig"
-            } else {
-                "a command in src-lepton/main.zig; the page does not call it by this name"
-            };
+            let called = page.iter().any(|(_, text)| quotes(text, &name));
             survey.findings.push(Finding {
                 effort: Effort::ByHand,
+                note: if called { "" } else { "not named in the page" }.to_owned(),
                 name,
-                note: note.to_owned(),
                 place: format!("{place}:{line}"),
             });
         }
