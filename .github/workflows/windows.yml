@@ -24,11 +24,17 @@ on:
       - ".github/workflows/windows.yml"
   workflow_dispatch:
 
+# A newer push makes the run before it pointless: stop that one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # The Windows package made on Linux: the CLI cross-builds the core with Zig and writes
   # the zip and the msi in Rust (installer_db.rs), so Linux needs neither Windows nor WiX.
   linux-package:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -98,6 +104,7 @@ jobs:
   app:
     needs: linux-package
     runs-on: windows-2025
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh

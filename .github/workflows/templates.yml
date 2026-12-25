@@ -25,10 +25,16 @@ on:
       - ".github/workflows/templates.yml"
   workflow_dispatch:
 
+# A newer push makes the run before it pointless: stop that one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # The generated JavaScript forms, with packages/api's own TypeScript 7 and Biome.
   assets:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,6 +56,7 @@ jobs:
   # The CLI once, for the 19 scaffolds.
   cli:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -86,6 +93,7 @@ jobs:
           - next-js
           - angular-ts
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/setup-node@v4
         with:

@@ -31,6 +31,7 @@ jobs:
   # distribution's, so the binary starts on more systems than one built on Arch.
   cli-linux:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}
@@ -84,6 +85,7 @@ jobs:
 
   cli-windows:
     runs-on: windows-2025
+    timeout-minutes: 45
     needs: cli-linux
     defaults:
       run:
@@ -114,6 +116,7 @@ jobs:
 
   cli-pacman:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     needs: cli-linux
     container: archlinux:base
     steps:
@@ -144,6 +147,7 @@ jobs:
   # (Launchpad, measured 2026-10-25). The runner is Ubuntu, the container Debian.
   examples-debian:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     needs: cli-linux
     container: debian:forky
     strategy:
@@ -189,6 +193,7 @@ jobs:
   # `lepton package` reads each library's owner from pacman for the package's depends.
   examples-linux:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     needs: cli-linux
     container: archlinux:base
     strategy:
@@ -229,6 +234,7 @@ jobs:
   # writes the zip and the msi itself (as windows.yml's linux-package job does).
   examples-windows:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     needs: cli-linux
     strategy:
       matrix:
@@ -263,6 +269,7 @@ jobs:
   # A successful servo-bridge run on this commit, if there is one.
   servo-run:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     needs: cli-linux
     outputs:
       run: ${{ steps.find.outputs.run }}
@@ -290,6 +297,7 @@ jobs:
   # release run then (the default `success()` would skip them too).
   servo:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     needs: [servo-run, servo-build]
     if: ${{ !cancelled() && !failure() }}
     steps:
@@ -316,6 +324,7 @@ jobs:
 
   release:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     needs: [cli-linux, cli-windows, cli-pacman, examples-linux, examples-debian, examples-windows, servo]
     if: ${{ !cancelled() && !failure() }}
     steps:

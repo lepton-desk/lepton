@@ -25,6 +25,7 @@ jobs:
   # carry Zig for each system, and a test runs only the half of the one it is on.
   windows:
     runs-on: windows-2025
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -72,6 +73,7 @@ jobs:
   # as the release workflow does.
   servo-run:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       run: ${{ steps.find.outputs.run }}
     steps:
@@ -96,6 +98,7 @@ jobs:
   # starts on more systems than one built on Arch.
   pack:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     needs: [windows, servo-run, servo-build]
     if: ${{ !cancelled() && !failure() }}
     steps:

@@ -12,6 +12,11 @@ on:
     paths: ["zig/**", "packages/*/zig/**", "crates/template_injector/assets/*.zig", "crates/**", ".github/workflows/zig.yml"]
   workflow_dispatch:
 
+# A newer push makes the run before it pointless: stop that one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   core:
     strategy:
@@ -19,6 +24,7 @@ jobs:
       matrix:
         zig: ["0.16.0", "0.17.0"]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
