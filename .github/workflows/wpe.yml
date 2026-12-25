@@ -29,10 +29,14 @@ jobs:
     timeout-minutes: 25
     container:
       image: archlinux:base
-      # Privileged, so WebKit's own sandbox (bubblewrap) can make its namespaces as on a
-      # desktop: without it the engine refuses to start. WebKit's processes share buffers
-      # through /dev/shm; Docker's own is 64 MB.
-      options: --privileged --shm-size=1g
+      # What WebKit's own sandbox (bubblewrap) needs to make its namespaces, as on a
+      # desktop: without it the engine refuses to start. Not `--privileged`: that shows the
+      # runner's display device, which WebKit takes for a GPU, and no frame arrives.
+      # SYS_NICE is sway's. WebKit's processes share buffers through /dev/shm (Docker: 64 MB).
+      options: >-
+        --cap-add=SYS_ADMIN --cap-add=NET_ADMIN --cap-add=SYS_NICE
+        --security-opt seccomp=unconfined --security-opt apparmor=unconfined
+        --security-opt systempaths=unconfined --shm-size=1g
     steps:
       - name: Packages
         run: |
