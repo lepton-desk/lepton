@@ -32,6 +32,9 @@ pub mod installer_tables;
 pub mod launch;
 pub mod linked;
 pub mod metainfo;
+pub mod migrate;
+pub mod migrate_source;
+pub mod migrate_tauri;
 pub mod new;
 pub mod new_setup;
 pub mod new_view;
@@ -177,6 +180,9 @@ pub enum Command {
 
     /// Brings an existing project's core and `src-lepton/` files to this version.
     Update(update::Flags),
+
+    /// Reports what moving an application from another framework takes; writes nothing.
+    Migrate(migrate::Flags),
 }
 
 impl Command {
@@ -193,6 +199,7 @@ impl Command {
             Self::Replay(_) => "replay",
             Self::Icon(_) => "icon",
             Self::Update(_) => "update",
+            Self::Migrate(_) => "migrate",
         }
     }
 }

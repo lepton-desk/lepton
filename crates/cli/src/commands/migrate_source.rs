@@ -1,0 +1,297 @@
+//! A project's sources as `lepton migrate` reads them: which files, what they import, the
+//! commands they declare and call. Searched as text, not parsed.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+/// Larger sources are bundles, not something written by hand.
+const LARGEST_SOURCE: u64 = 1024 * 1024;
+
+const PAGE_EXTENSIONS: [&str; 9] = [
+    "ts", "tsx", "js", "jsx", "mjs", "vue", "svelte", "astro", "html",
+];
+
+/// Directories that hold what tools wrote, or what somebody else did.
+const SKIPPED: [&str; 7] = [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "out",
+    "gen",
+    "src-tauri",
+];
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Import {
+    /// `api/core`, `plugin-fs`.
+    pub module: String,
+    pub names: Vec<String>,
+    pub line: usize,
+}
+
+/// What a source imports from `@tauri-apps/*`, types left out.
+pub fn imports(text: &str) -> Vec<Import> {
+    const SCOPE: &str = "@tauri-apps/";
+    let mut out = Vec::new();
+    for (at, _) in text.match_indices(SCOPE) {
+        let before = &text[..at];
+        let Some(quote) = before
+            .chars()
+            .next_back()
+            .filter(|c| matches!(c, '"' | '\'' | '`'))
+        else {
+            continue;
+        };
+        let rest = &text[at + SCOPE.len()..];
+        let Some(module) = rest.find(quote).map(|end| rest[..end].to_owned()) else {
+            continue;
+        };
+        let before = before[..at - 1].trim_end();
+        let line = before.matches('\n').count() + 1;
+        let names = if let Some(clause) = before.strip_suffix("from") {
+            // The statement's own keyword: the last one before `from`.
+            let Some(start) = clause.rfind("import") else {
+                continue;
+            };
+            named(clause[start + "import".len()..].trim(), text)
+        } else if before
+            .strip_suffix('(')
+            .is_some_and(|head| head.trim_end().ends_with("import"))
+        {
+            vec!["import()".to_owned()]
+        } else {
+            continue;
+        };
+        if !names.is_empty() {
+            out.push(Import {
+                module,
+                names,
+                line,
+            });
+        }
+    }
+    out
+}
+
+/// The names of `{ a, b as c, type D }`, or what is used of `* as fs`.
+fn named(clause: &str, text: &str) -> Vec<String> {
+    if clause.starts_with("type ") || clause.starts_with("type{") {
+        return Vec::new();
+    }
+    if let Some(alias) = clause
+        .strip_prefix('*')
+        .and_then(|rest| rest.trim_start().strip_prefix("as "))
+    {
+        return members(text, alias.trim());
+    }
+    let Some((_, list)) = clause.split_once('{') else {
+        return Vec::new();
+    };
+    list.trim_end_matches('}')
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && !name.starts_with("type "))
+        .filter_map(|name| name.split_whitespace().next())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '$'
+}
+
+/// Every `x` of `alias.x` in `text`.
+fn members(text: &str, alias: &str) -> Vec<String> {
+    let found: BTreeSet<String> = text
+        .match_indices(&format!("{alias}."))
+        .filter(|(at, _)| {
+            !text[..*at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| is_word(c) || c == '.')
+        })
+        .map(|(at, found)| {
+            text[at + found.len()..]
+                .chars()
+                .take_while(|c| is_word(*c))
+                .collect()
+        })
+        .filter(|name: &String| !name.is_empty())
+        .collect();
+    found.into_iter().collect()
+}
+
+/// The names in `invoke("name"` and `invoke<T>("name"`.
+pub fn invoked(text: &str) -> Vec<String> {
+    text.match_indices("invoke")
+        .filter_map(|(at, word)| {
+            let rest = &text[at + word.len()..];
+            // A type argument may hold parentheses of its own; a name follows its `>(`.
+            let rest = if rest.starts_with('<') {
+                &rest[rest.find(">(")? + 1..]
+            } else {
+                rest
+            };
+            let rest = rest.strip_prefix('(')?.trim_start();
+            let quote = rest
+                .chars()
+                .next()
+                .filter(|c| matches!(c, '"' | '\'' | '`'))?;
+            let name = &rest[1..];
+            Some(name[..name.find(quote)?].to_owned())
+        })
+        .collect()
+}
+
+/// The functions under `#[tauri::command]`, with the line of each.
+pub fn commands(text: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut waiting = false;
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.starts_with("//") {
+            continue;
+        }
+        waiting = waiting || line.contains("#[tauri::command") || line.starts_with("#[command");
+        if !waiting {
+            continue;
+        }
+        let Some(at) = line
+            .find("fn ")
+            .filter(|at| *at == 0 || line[..*at].ends_with(' '))
+        else {
+            continue;
+        };
+        let name: String = line[at + 3..].chars().take_while(|c| is_word(*c)).collect();
+        if !name.is_empty() {
+            out.push((index + 1, name));
+        }
+        waiting = false;
+    }
+    out
+}
+
+/// The path as the report shows it, with `/` on every system.
+fn placed(path: &Path, root: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .display()
+        .to_string()
+        .replace('\\', "/")
+}
+
+pub fn read(path: &Path, root: &Path, unread: &mut Vec<String>) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(error) => {
+            unread.push(format!("{}: {error}", placed(path, root)));
+            None
+        }
+    }
+}
+
+/// The page's sources: under `root`, without what tools wrote.
+pub fn page_sources(root: &Path, unread: &mut Vec<String>) -> Vec<(String, String)> {
+    sources(root, &PAGE_EXTENSIONS, root, unread)
+}
+
+/// Every file under `directory` with one of `extensions`, by path. Links are not followed.
+pub fn sources(
+    directory: &Path,
+    extensions: &[&str],
+    root: &Path,
+    unread: &mut Vec<String>,
+) -> Vec<(String, String)> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut waiting = vec![directory.to_path_buf()];
+    while let Some(current) = waiting.pop() {
+        let entries = match std::fs::read_dir(&current) {
+            Ok(entries) => entries,
+            Err(error) => {
+                unread.push(format!("{}: {error}", placed(&current, root)));
+                continue;
+            }
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = entry.path();
+            if kind.is_dir() {
+                if !name.starts_with('.') && !SKIPPED.contains(&name.as_str()) {
+                    waiting.push(path);
+                }
+            } else if kind.is_file()
+                && path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| extensions.contains(&e))
+            {
+                if entry
+                    .metadata()
+                    .is_ok_and(|data| data.len() > LARGEST_SOURCE)
+                {
+                    unread.push(format!("{}: larger than 1 MiB", placed(&path, root)));
+                } else {
+                    files.push(path);
+                }
+            }
+        }
+    }
+    files.sort();
+    files
+        .into_iter()
+        .filter_map(|path| read(&path, root, unread).map(|text| (placed(&path, root), text)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{commands, imports, invoked};
+    use lepton_orchestrator::assert_eq;
+    use lepton_orchestrator::testing::Failure;
+
+    #[test]
+    fn imports_are_read_over_lines_and_types_left_out() -> Result<(), Failure> {
+        let found = imports(
+            "import type { Event } from \"@tauri-apps/api/event\";\nimport {\n  open as pick,\n  type SaveDialogOptions,\n  save,\n} from \"@tauri-apps/plugin-dialog\";\nconst os = await import('@tauri-apps/plugin-os');\n",
+        );
+        let read: Vec<(&str, Vec<&str>, usize)> = found
+            .iter()
+            .map(|import| {
+                (
+                    import.module.as_str(),
+                    import.names.iter().map(String::as_str).collect(),
+                    import.line,
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                ("plugin-dialog", vec!["open", "save"], 6),
+                ("plugin-os", vec!["import()"], 7)
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn commands_and_calls_are_found_as_written() -> Result<(), Failure> {
+        assert_eq!(
+            commands(
+                "#[tauri::command(async)]\n#[allow(x)]\npub(crate) fn save_all<R: Runtime>() {}\nfn other() {}\n"
+            ),
+            vec![(3, "save_all".to_owned())]
+        );
+        assert_eq!(
+            invoked(
+                "invoke('a'); invoke<Array<string>>( \"b\"); invoke(name); invoke<() => void>(`c`)"
+            ),
+            vec!["a", "b", "c"]
+        );
+        Ok(())
+    }
+}

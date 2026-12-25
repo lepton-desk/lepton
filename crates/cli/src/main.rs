@@ -111,6 +111,7 @@ fn dispatch(command: Command) -> commands::Outcome {
         Command::Replay(flags) => flags.run(),
         Command::Icon(flags) => flags.run(),
         Command::Update(flags) => flags.run(),
+        Command::Migrate(flags) => flags.run(),
     }
 }
 
@@ -146,6 +147,8 @@ mod tests {
             vec!["build", "--native"],
             vec!["build", "--windows"],
             vec!["build", "--macos"],
+            vec!["migrate", "tauri"],
+            vec!["migrate", "tauri", "../notes"],
             vec!["new", "Ledger"],
             vec!["new", "Ledger", "--template", "react"],
             vec![

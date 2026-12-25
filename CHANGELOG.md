@@ -18,6 +18,10 @@ both are listed here, though the Linux beta.2 core already answers them.
 
 ### Added
 
+- `lepton migrate tauri [DIR]` (`commands/migrate*.rs`): what moving a Tauri 1 or 2 project
+  takes. The settings that carry over and the `lepton new` line to start with, then every
+  `@tauri-apps` call, plugin and `#[tauri::command]` by the work it leaves, with its file and
+  line. It reads and reports; it writes nothing and translates no Rust.
 - `permissionPrompt()` in `@lepton-desk/api/permission`: a ready-made dialog for `"ask"`,
   drawn by the page (`src/prompt.ts`), one at a time, gone when the minute is up.
 - `PermissionRequest.origin`: which site asks. WebView2 only; WebKit 2.54 does not tell.
