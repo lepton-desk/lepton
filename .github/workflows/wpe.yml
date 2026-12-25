@@ -42,7 +42,7 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed git nodejs npm pnpm pkgconf wpewebkit wayland \
             wayland-protocols libxcb cairo libxkbcommon xz gcc rust \
-            sway grim wtype jq imagemagick dbus mesa ttf-dejavu procps-ng
+            wlr-protocols sway grim wtype jq imagemagick dbus mesa ttf-dejavu procps-ng
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - uses: actions/checkout@v4

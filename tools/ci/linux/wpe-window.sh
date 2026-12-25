@@ -6,8 +6,9 @@
 #
 #   tools/ci/linux/wpe-window.sh <built app> <identifier> <out>
 #
-# Needs sway, grim, wtype, jq, ImageMagick and a session bus (`dbus-run-session`). It is not
-# a real desktop: no GPU, no input method, and no title bar of a compositor's own.
+# Needs sway, grim, wtype, jq, ImageMagick, a C compiler with wayland-scanner and
+# wlr-protocols (click.c), and a session bus (`dbus-run-session`). It is not a real
+# desktop: no GPU, no input method, and no title bar of a compositor's own.
 set -u
 app=${1:?usage: wpe-window.sh <built app> <identifier> <out>} id=$2 out=$3
 mkdir -p "$out"
@@ -28,6 +29,13 @@ until_true() {
     sleep 0.2
   done
 }
+
+build=$(mktemp -d)
+xml=$(pkg-config --variable=pkgdatadir wlr-protocols)/unstable/wlr-virtual-pointer-unstable-v1.xml
+wayland-scanner client-header "$xml" "$build/virtual-pointer.h" &&
+  wayland-scanner private-code "$xml" "$build/virtual-pointer.c" &&
+  cc -Wall -Wextra -I "$build" -o "$build/click" "$(dirname "$0")/click.c" "$build/virtual-pointer.c" \
+    $(pkg-config --cflags --libs wayland-client) || { fail "click.c did not build"; exit 1; }
 
 cat > "$out/sway.conf" <<'CONF'
 xwayland disable
@@ -95,13 +103,11 @@ if wait_ready first 1; then
   esac
 
   swaymsg "[app_id=\"$id\"] focus" > /dev/null
-  wtype 'ğüşİ@' 2>> "$out/wtype.log"
+  # The pause: the virtual keyboard's keymap reaches the page before the first key.
+  wtype -s 500 'ğüşİ@' 2>> "$out/wtype.log"
   if until_true 5 titled 'ci typed ğüşİ@'; then ok "typing: $(title)"; else fail "typing: '$(title)'"; fi
 
-  swaymsg seat - cursor set $((x + 100)) $((y + 110)) > /dev/null
-  sleep 0.3
-  swaymsg seat - cursor press button1 > /dev/null
-  swaymsg seat - cursor release button1 > /dev/null
+  "$build/click" $((x + 100)) $((y + 110)) 1600 1000 2>&1 | tee -a "$report"
   if until_true 5 titled 'ci click'; then ok "a click"; else fail "a click: '$(title)'"; fi
 
   swaymsg "[app_id=\"$id\"] resize set width 900 px height 600 px" > /dev/null
