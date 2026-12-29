@@ -94,6 +94,27 @@ kalırsa aynı komut kaldığı yerden sürer: npm'de aynı içerikle duran pake
 yayımlanmaz. Paketler HEAD'den değilse ya da özetleri tutmuyorsa reddeder. İş akışını yayımlanmış bir sürümle denemek
 için: `gh workflow run npm-packages.yml --ref trunk -f trial=true`.
 
+**Varsayılan sürüm (`latest`), yalnız 0.1.9-beta.3'te (kullanıcı kararı, 2026-12-25).** `latest` 0.1.8'de duruyor ve onda
+Windows ikilisi yok: Windows'ta `npm create lepton-app` "no native binary for win32-x64" ile bitiyor. beta.3 önce her beta
+gibi `beta` altında yayımlanır. Sonra npm'den, boş bir dizinde denenir (Windows'ta ve Linux'ta; pencere açılmalı):
+
+```bash
+npm create lepton-app@beta deneme
+```
+
+Çalışıyorsa etiket taşınır; ilki yalnız ne değişeceğini yazar:
+
+```bash
+node tools/npm-publish.mjs --latest
+```
+
+```bash
+node tools/npm-publish.mjs --latest --publish
+```
+
+Yarıda kalırsa aynı komut kaldığı yerden sürer. Ardından `README.md`'nin durum satırı ve "0.1.8, Linux" satırı değişir.
+Geri almak: `npm dist-tag add <paket>@0.1.8 latest` (0.1.8'i olan paketlerde).
+
 Kararlı sürümde AUR adımı (`release-version.mjs aur`, `makepkg`) hâlâ Arch ister.
 
 ### İki makineden, elle (eski yol)

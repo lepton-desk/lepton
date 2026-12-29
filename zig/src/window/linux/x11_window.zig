@@ -12,6 +12,7 @@
 //! — the asymmetry is a property of the two window systems, not of this layer.
 
 const std = @import("std");
+const names = @import("../title.zig");
 const posix = std.posix;
 
 const xcb = @import("c_x11");
@@ -429,7 +430,7 @@ pub const X11Window = struct {
 
     /// Sets the title the window manager shows.
     pub fn setTitle(self: *X11Window, text: []const u8) void {
-        const n = @min(text.len, self.title.len - 1);
+        const n = names.cut(text, self.title.len - 1).len;
         @memcpy(self.title[0..n], text[0..n]);
         self.title[n] = 0;
         self.title_len = n;

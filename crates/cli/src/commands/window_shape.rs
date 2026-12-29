@@ -255,7 +255,7 @@ fn identity_args(text: &str, versioned: bool) -> Result<Vec<String>, CliError> {
 }
 
 /// Whether a core build renders pages in Servo (`-Dservo-lib`, `build.rs`).
-fn renders_in_servo(step: &Step) -> bool {
+pub(super) fn renders_in_servo(step: &Step) -> bool {
     step.args.iter().any(|arg| arg.starts_with("-Dservo-lib="))
 }
 

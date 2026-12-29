@@ -26,6 +26,7 @@ export interface BuiltinEvents {
   "download.finished": true;
   "download.failed": true;
   "permission.request": true;
+  "permission.expired": true;
   "app.opened": true;
   "window.title": true;
 }

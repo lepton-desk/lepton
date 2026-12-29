@@ -88,10 +88,20 @@ export function decodeDownload(event: LeptonEvent): DownloadEvent | undefined {
 export const downloadEvents = Object.keys(kinds) as (keyof typeof kinds)[];
 
 /** Reads a `permission.request` event; `undefined` for any other event. */
-export function decodePermissionRequest(event: LeptonEvent): PermissionRequest | undefined {
+export function decodePermissionRequest(
+  event: LeptonEvent,
+): Omit<PermissionRequest, "signal"> | undefined {
   if (event.name !== "permission.request") return undefined;
   const bytes = event.payload;
   const id = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true);
-  const text = new TextDecoder().decode(bytes.subarray(4));
-  return { id, kinds: text.split(",") as PermissionKind[] };
+  const [kinds = "", origin] = new TextDecoder().decode(bytes.subarray(4)).split("\0");
+  const request = { id, kinds: kinds.split(",") as PermissionKind[] };
+  return origin === undefined ? request : { ...request, origin };
+}
+
+/** The id a `permission.expired` event names; `undefined` for any other event. */
+export function decodePermissionExpired(event: LeptonEvent): number | undefined {
+  if (event.name !== "permission.expired") return undefined;
+  const bytes = event.payload;
+  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true);
 }

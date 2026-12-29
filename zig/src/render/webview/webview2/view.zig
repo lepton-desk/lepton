@@ -27,6 +27,7 @@ const c = wv.c;
 const W = wv.W;
 const runtime = @import("runtime.zig");
 const window = @import("../../../window/windows/window.zig");
+const names = @import("../../../window/title.zig");
 const request = @import("request.zig");
 const bridge_mod = @import("../bridge.zig");
 const transport = @import("../transport.zig");
@@ -347,7 +348,7 @@ pub const View = struct {
     /// Titles the window `title`, then follows the page's `document.title`, falling back
     /// to `title` whenever the page has none.
     pub fn setTitle(self: *View, title: []const u8) void {
-        const kept = title[0..@min(title.len, self.title.len - 1)];
+        const kept = names.cut(title, self.title.len - 1);
         @memcpy(self.title[0..kept.len], kept);
         self.title_len = kept.len;
         self.own();

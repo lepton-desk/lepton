@@ -7,6 +7,7 @@
 //! a plain function and knows nothing of what fills the window.
 
 const std = @import("std");
+const names = @import("../title.zig");
 const win32 = @import("win32.zig");
 const c = win32.c;
 const W = win32.W;
@@ -211,7 +212,9 @@ pub fn show(window: c.HWND) void {
 
 pub fn setTitle(window: c.HWND, title: []const u8) void {
     var wide: [512:0]u16 = undefined;
-    const units = std.unicode.utf8ToUtf16Le(wide[0 .. wide.len - 1], title[0..@min(title.len, 170)]) catch return;
+    // A byte of UTF-8 is never more than one UTF-16 unit.
+    const kept = names.cut(title, wide.len - 1);
+    const units = std.unicode.utf8ToUtf16Le(wide[0 .. wide.len - 1], kept) catch return;
     wide[units] = 0;
     _ = c.SetWindowTextW(window, &wide);
 }

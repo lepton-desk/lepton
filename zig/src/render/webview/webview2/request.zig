@@ -274,13 +274,47 @@ fn onTimer(_: c.HWND, _: c.UINT, id: c.UINT_PTR, _: c.DWORD) callconv(.winapi) v
 
 /// Calls `callback(data)` once after `ms`, from the window thread's message loop.
 pub fn timeoutOnce(ms: c_uint, callback: *const fn (?*anyopaque) callconv(.c) c_int, data: ?*anyopaque) void {
+    _ = tryTimeoutOnce(ms, callback, data);
+}
+
+/// [`timeoutOnce`]; false when no timer could be set, so the call will never come.
+pub fn tryTimeoutOnce(ms: c_uint, callback: *const fn (?*anyopaque) callconv(.c) c_int, data: ?*anyopaque) bool {
     for (&timers) |*timer| {
         if (timer.callback != null) continue;
         const id = c.SetTimer(null, 0, ms, onTimer);
-        if (id == 0) return;
+        if (id == 0) return false;
         timer.* = .{ .id = id, .callback = callback, .data = data };
+        return true;
+    }
+    return false;
+}
+
+/// Drops the call `callback(data)` was to get, if it is still to come: its place in the
+/// table is free again.
+pub fn forgetTimeout(callback: *const fn (?*anyopaque) callconv(.c) c_int, data: ?*anyopaque) void {
+    for (&timers) |*timer| {
+        if (timer.callback != callback or timer.data != data) continue;
+        _ = c.KillTimer(null, timer.id);
+        timer.* = .{};
         return;
     }
+}
+
+test "a forgotten timer leaves its place, a full table says so" {
+    const never = struct {
+        fn call(_: ?*anyopaque) callconv(.c) c_int {
+            return 0;
+        }
+    };
+    const day = 24 * 60 * 60 * 1000;
+    // More than the table holds, each forgotten as an answered permission request is.
+    for (1..timers.len * 2) |id| {
+        try std.testing.expect(tryTimeoutOnce(day, &never.call, @ptrFromInt(id)));
+        forgetTimeout(&never.call, @ptrFromInt(id));
+    }
+    for (1..timers.len + 1) |id| try std.testing.expect(tryTimeoutOnce(day, &never.call, @ptrFromInt(id)));
+    try std.testing.expect(!tryTimeoutOnce(day, &never.call, @ptrFromInt(timers.len + 1)));
+    for (1..timers.len + 1) |id| forgetTimeout(&never.call, @ptrFromInt(id));
 }
 
 test "the path is read from the URL without its query" {

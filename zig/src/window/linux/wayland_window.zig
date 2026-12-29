@@ -21,6 +21,7 @@
 //! buffer immediately gets a surface the compositor never maps.
 
 const std = @import("std");
+const names = @import("../title.zig");
 const linux = std.os.linux;
 const posix = std.posix;
 
@@ -298,7 +299,7 @@ pub const WaylandWindow = struct {
         // The title is stored rather than sent straight away: `xdg_toplevel` takes
         // a C string, and the compositor copies it, so a buffer the window owns is
         // both safe and keeps the call allocation-free.
-        const n = @min(text.len, self.title.len - 1);
+        const n = names.cut(text, self.title.len - 1).len;
         @memcpy(self.title[0..n], text[0..n]);
         self.title[n] = 0;
         self.title_len = n;

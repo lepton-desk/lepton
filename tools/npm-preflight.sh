@@ -66,7 +66,8 @@ fi
 
 step "dist-tag"
 # Plain versions are `latest`, `-beta.N` is `beta` (0.2.0), `-rc.N` is `next` (1.0.0); npm 11
-# refuses a prerelease without `--tag`, and a beta under `latest` would reach every install.
+# refuses a prerelease without `--tag`, and a beta under `latest` would reach every install:
+# that is a step of its own, once it was tried (`npm-publish.mjs --latest`).
 case "$version" in
   *-beta.[0-9]*) tag=beta ;;
   *-rc.[0-9]*) tag=next ;;

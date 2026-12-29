@@ -4,6 +4,8 @@
 //
 //   node tools/npm-publish.mjs                  what would be published; publishes nothing
 //   node tools/npm-publish.mjs --publish        publishes, with this machine's npm login
+//   node tools/npm-publish.mjs --latest         what `npm install` would give from now on;
+//                                               with --publish, points `latest` at it
 //   node tools/npm-publish.mjs --dir <path>     an artifact already downloaded
 //   ... --otp=<code>                            passed on to npm
 //
@@ -11,6 +13,10 @@
 // already on npm with the same integrity is passed over, so a publish that stopped half way
 // is continued by running it again; one with another integrity stops everything before
 // anything is published.
+//
+// `--latest` is a step of its own, after the packages were tried from npm: a beta is
+// published under `beta` and reaches nobody who did not ask. 0.1.9-beta.3 then becomes
+// `latest`, because 0.1.8 before it has no Windows binary (`docs/yayin.md`, 4a).
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -71,6 +77,15 @@ async function published(name, version) {
   return (await response.json()).dist.integrity;
 }
 
+/** The version `latest` names for `name`; undefined for a package npm does not have. */
+async function latestOf(name) {
+  const url = `https://registry.npmjs.org/-/package/${name.replace("/", "%2f")}/dist-tags`;
+  const response = await fetch(url, { headers: { "cache-control": "no-cache" } });
+  if (response.status === 404) return undefined;
+  if (!response.ok) fail(`${url} answered ${response.status}`);
+  return (await response.json()).latest;
+}
+
 function distTag(version) {
   if (/^\d+\.\d+\.\d+$/.test(version)) return "latest";
   if (/-beta\.\d+$/.test(version)) return "beta";
@@ -81,6 +96,7 @@ function distTag(version) {
 const { values } = parseArgs({
   options: {
     publish: { type: "boolean", default: false },
+    latest: { type: "boolean", default: false },
     dir: { type: "string" },
     otp: { type: "string" },
   },
@@ -110,14 +126,42 @@ for (const { name, file, integrity } of packages) {
 if (conflicts.length > 0) {
   fail(`${version} is on npm with other contents: ${conflicts.join(", ")}. Bump the version`);
 }
-if (waiting.length === 0) {
+function login() {
+  const who = npm(["whoami"], { encoding: "utf8" });
+  if (who.status !== 0) fail("not logged in to npm: run `npm login`");
+  return who.stdout.trim();
+}
+if (values.latest) {
+  // All or none: `create-lepton-app` at one version with a `cli` at another is what a
+  // half-moved tag gives.
+  if (waiting.length > 0) fail(`${waiting.length} packages of ${version} are not on npm yet`);
+  const behind = [];
+  for (const { name } of packages) {
+    const now = await latestOf(name);
+    if (now !== version) behind.push(name);
+    console.log(`  latest of ${name}: ${now ?? "none"}${now === version ? "" : ` -> ${version}`}`);
+  }
+  if (behind.length === 0) {
+    console.log(`latest is ${version} already`);
+  } else if (!values.publish) {
+    console.log("nothing changed; add --publish to point latest at it");
+  } else {
+    console.log(`as ${login()}`);
+    for (const name of behind) {
+      const args = ["dist-tag", "add", `${name}@${version}`, "latest"];
+      if (values.otp) args.push(`--otp=${values.otp}`);
+      if (npm(args, { stdio: "inherit" }).status !== 0) {
+        fail(`latest of ${name} was not moved; run this again to continue from it`);
+      }
+    }
+    console.log(`latest is ${version} for ${behind.length} packages`);
+  }
+} else if (waiting.length === 0) {
   console.log("nothing left to publish");
 } else if (!values.publish) {
   console.log("nothing published; add --publish to publish them in this order");
 } else {
-  const who = npm(["whoami"], { encoding: "utf8" });
-  if (who.status !== 0) fail("not logged in to npm: run `npm login`");
-  console.log(`publishing as ${who.stdout.trim()}`);
+  console.log(`publishing as ${login()}`);
   for (const { name, file } of waiting) {
     const args = ["publish", join(dir, file), "--tag", tag, "--access", "public"];
     if (values.otp) args.push(`--otp=${values.otp}`);

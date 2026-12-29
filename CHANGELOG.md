@@ -8,6 +8,7 @@ page; the GitHub release of each version has the downloads.
 Versions follow [SemVer](https://semver.org). A version is first published as
 `X.Y.Z-beta.N` under npm's `beta` tag and then as `X.Y.Z` under `latest`; the last beta
 of a version freezes its API, and fixes after it go into `X.Y.Z` and its patches.
+0.1.9-beta.3 is the exception: it is `latest` too, because 0.1.8 runs on Linux only.
 
 ## 0.1.9-beta.3 *not released*
 
@@ -17,6 +18,9 @@ both are listed here, though the Linux beta.2 core already answers them.
 
 ### Added
 
+- `permissionPrompt()` in `@lepton-desk/api/permission`: a ready-made dialog for `"ask"`,
+  drawn by the page (`src/prompt.ts`), one at a time, gone when the minute is up.
+- `PermissionRequest.origin`: which site asks. WebView2 only; WebKit 2.54 does not tell.
 - The `setup` format (`commands/setup.rs`, `zig/src/setup/`): `<bundle>-setup.exe`, Lepton's
   own Windows installer, a Win32 program without a web engine and the app as a zip after
   it. It installs for the user what the MSI installs (Settings → Apps, the Start menu
@@ -182,6 +186,16 @@ both are listed here, though the Linux beta.2 core already answers them.
 
 ### Fixed
 
+- Windows cut a window title at 170 bytes, and one cut inside a letter such as "ğ" was not
+  shown at all: the old title stayed. Up to 511 bytes now, cut at a character; the same cut
+  (`window/title.zig`) on Linux.
+- `"ask"` in `webPermissions`: a handler that threw left the request waiting for its minute;
+  it is denied at once and the error reported. An answer after the minute was an unhandled
+  rejection; it is dropped, and the request's `signal` (the new `permission.expired` event)
+  says when the minute is up. On Windows each answered request kept one of 16 timers for
+  its minute, so a seventeenth unanswered one was never denied (`webview2/request.zig`).
+- `lepton build --servo` says that `webPermissions` changes nothing there: Servo 0.6 ships
+  notifications, location, camera and microphone off.
 - setup.exe called itself damaged (exit 5) on a Windows account with no
   `%LOCALAPPDATA%\Programs`, which is every one where nothing was installed per user yet:
   `SHGetKnownFolderPath` answers a missing folder with an error unless given
