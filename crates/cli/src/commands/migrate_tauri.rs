@@ -726,8 +726,9 @@ mod tests {
         let ocr = found
             .findings
             .iter()
-            .filter(|finding| finding.name == "ocr");
-        assert_eq!(ocr.count(), 1);
+            .filter(|finding| finding.name == "ocr")
+            .count();
+        assert_eq!(ocr, 1);
         ensure!(
             found.caution.is_some(),
             "a project that names no version is said"
