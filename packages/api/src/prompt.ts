@@ -18,6 +18,8 @@ export interface PromptText {
   readonly body: string;
   readonly allow: string;
   readonly deny: string;
+  /** The language of the words, for screen readers: `"de"`. The page's own when absent. */
+  readonly lang?: string;
 }
 
 export interface PromptOptions {
@@ -35,6 +37,7 @@ export type Show = (text: PromptText, signal: AbortSignal) => Promise<boolean>;
 
 const words = {
   en: {
+    lang: "en",
     title: (who: string) => `${who} is asking for permission`,
     someone: "This app",
     allow: "Allow",
@@ -52,6 +55,7 @@ const words = {
     } satisfies Record<PermissionKind, string>,
   },
   tr: {
+    lang: "tr",
     title: (who: string) => `${who} izin istiyor`,
     someone: "Bu uygulama",
     allow: "İzin ver",
@@ -83,6 +87,7 @@ export function promptText(
     body: request.kinds.map((kind) => said.kinds[kind] ?? kind).join("\n"),
     allow: said.allow,
     deny: said.deny,
+    lang: said.lang,
   };
 }
 
@@ -124,6 +129,7 @@ export function pageText(request: PermissionRequest): PromptText {
 }
 
 const css = `
+:host { all: initial !important; }
 dialog {
   color-scheme: light dark;
   box-sizing: border-box;
@@ -157,12 +163,13 @@ button:focus-visible { outline: 2px solid light-dark(#0a5bd3, #7ab4ff); outline-
 
 /**
  * The dialog, in a closed shadow root so that neither the application's styles nor its own
- * reach the other; by a constructed sheet, which a page's CSP does not refuse as it does a
+ * reach the other (`:host` undoes what is inherited, or would hide every `div`); by a constructed sheet, which a page's CSP does not refuse as it does a
  * `style` element. "Don't allow" has the focus and Esc denies: Enter alone grants nothing.
  */
 export function showDialog(text: PromptText, signal: AbortSignal): Promise<boolean> {
   const host = document.createElement("div");
   host.dataset.leptonPermission = "";
+  if (text.lang !== undefined) host.lang = text.lang;
   const root = host.attachShadow({ mode: "closed" });
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(css);
@@ -170,6 +177,8 @@ export function showDialog(text: PromptText, signal: AbortSignal): Promise<boole
 
   const dialog = document.createElement("dialog");
   dialog.setAttribute("role", "alertdialog");
+  // By its own words, not the page's direction.
+  dialog.dir = "auto";
   dialog.setAttribute("aria-labelledby", "title");
   dialog.setAttribute("aria-describedby", "body");
   const title = document.createElement("h2");
@@ -204,6 +213,10 @@ export function showDialog(text: PromptText, signal: AbortSignal): Promise<boole
     allow.addEventListener("click", () => finish(true));
     // Esc, or whatever else closes it. After `finish` this resolves nothing again.
     dialog.addEventListener("close", () => finish(false), { once: true });
+    // Its keys are not the application's shortcuts.
+    for (const type of ["keydown", "keyup"]) {
+      dialog.addEventListener(type, (event) => event.stopPropagation());
+    }
     dialog.showModal();
     deny.focus();
   });
