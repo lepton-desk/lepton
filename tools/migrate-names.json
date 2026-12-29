@@ -1,0 +1,46 @@
+{
+  "next": "3 alpha",
+  "packages": {
+    "api": {
+      "version": "2.13.0",
+      "modules": {
+        "api/app": "BundleType defaultWindowIcon exit fetchDataStoreIdentifiers fetchProfileIdentifiers getBundleType getIdentifier getName getTauriVersion getVersion hide onBackButtonPress removeDataStore removeProfile setDockVisibility setTheme show supportsMultipleWindows",
+        "api/core": "Channel PluginListener Resource SERIALIZE_TO_IPC_FN addPluginListener checkPermissions convertFileSrc invoke isTauri requestPermissions transformCallback",
+        "api/dpi": "LogicalPosition LogicalSize PhysicalPosition PhysicalSize Position Size",
+        "api/event": "TauriEvent emit emitTo listen once",
+        "api/image": "Image transformImage",
+        "api/menu": "CheckMenuItem IconMenuItem Menu MenuItem NativeIcon PredefinedMenuItem Submenu itemFromKind",
+        "api/mocks": "clearMocks mockConvertFileSrc mockIPC mockWindows",
+        "api/path": "BaseDirectory appCacheDir appConfigDir appDataDir appLocalDataDir appLogDir audioDir basename cacheDir configDir dataDir delimiter desktopDir dirname documentDir downloadDir executableDir extname fontDir homeDir isAbsolute join localDataDir normalize pictureDir publicDir resolve resolveExternalBin resolveResource resourceDir runtimeDir sep tempDir templateDir videoDir",
+        "api/tray": "TrayIcon",
+        "api/webview": "Webview getAllWebviews getCurrentWebview",
+        "api/webviewWindow": "WebviewWindow getAllWebviewWindows getCurrentWebviewWindow",
+        "api/window": "CloseRequestedEvent Effect EffectState LogicalPosition LogicalSize PhysicalPosition PhysicalSize ProgressBarStatus UserAttentionType Window availableMonitors currentMonitor cursorPosition getAllWindows getCurrentWindow monitorFromPoint primaryMonitor"
+      }
+    },
+    "plugin-fs": {
+      "version": "2.8.0",
+      "modules": {
+        "plugin-fs": "BaseDirectory FileHandle SeekMode copyFile create exists lstat mkdir open readDir readFile readTextFile readTextFileLines remove rename size startAccessingSecurityScopedResource stat stopAccessingSecurityScopedResource truncate watch watchImmediate writeFile writeTextFile"
+      }
+    },
+    "plugin-dialog": {
+      "version": "2.9.0",
+      "modules": {
+        "plugin-dialog": "ask confirm message open save"
+      }
+    },
+    "plugin-clipboard-manager": {
+      "version": "2.5.0",
+      "modules": {
+        "plugin-clipboard-manager": "clear readImage readText writeHtml writeImage writeSecret writeText"
+      }
+    },
+    "plugin-os": {
+      "version": "2.4.0",
+      "modules": {
+        "plugin-os": "arch eol exeExtension family hostname locale platform type version"
+      }
+    }
+  }
+}
