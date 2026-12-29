@@ -35,6 +35,7 @@ pub mod metainfo;
 pub mod migrate;
 pub mod migrate_source;
 pub mod migrate_tauri;
+pub mod migrate_tauri_config;
 pub mod new;
 pub mod new_setup;
 pub mod new_view;

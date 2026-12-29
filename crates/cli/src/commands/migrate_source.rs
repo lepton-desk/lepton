@@ -63,7 +63,21 @@ pub fn imports(text: &str) -> Vec<Import> {
         } else {
             continue;
         };
-        if !names.is_empty() {
+        if module == "api" {
+            // Tauri 1 gives its modules, and `invoke`, from the package's own name.
+            out.extend(names.into_iter().map(|name| match name.as_str() {
+                "invoke" => Import {
+                    module: "api/tauri".to_owned(),
+                    names: vec![name],
+                    line,
+                },
+                _ => Import {
+                    names: members(text, &name),
+                    module: format!("api/{name}"),
+                    line,
+                },
+            }));
+        } else if !names.is_empty() {
             out.push(Import {
                 module,
                 names,

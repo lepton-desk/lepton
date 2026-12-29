@@ -72,7 +72,9 @@ pub struct Finding {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Survey {
     /// Label and value: the settings that carry over.
-    pub settings: Vec<(&'static str, String)>,
+    pub settings: Vec<(String, String)>,
+    /// Why the findings may not be this project's: a version the tables do not know.
+    pub caution: Option<String>,
     pub findings: Vec<Finding>,
     /// What could not be read, so that nothing is left out in silence.
     pub unread: Vec<String>,
@@ -91,6 +93,9 @@ impl Flags {
         report.header("migrate");
         for (label, value) in &survey.settings {
             report.fact(label, value);
+        }
+        if let Some(caution) = &survey.caution {
+            report.warn("careful", caution);
         }
         for line in lines(&survey, &report) {
             println!("{line}");
