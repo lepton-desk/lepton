@@ -1,0 +1,43 @@
+# The Rust workspace's own tests on Linux: the CLI, the orchestrator, the templates and the
+# vendored core. Until 2026-12-29 they ran only on the maintainer's Windows machine.
+name: rust
+
+on:
+  push:
+    branches: [trunk, "ci/**"]
+    paths:
+      - "crates/**"
+      - "zig/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/rust.yml"
+  pull_request:
+    paths:
+      - "crates/**"
+      - "zig/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/rust.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the run before it pointless: stop that one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zig 0.16
+        run: |
+          curl -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz"
+          mkdir -p "$RUNNER_TEMP/zig" && tar -xJf /tmp/zig.tar.xz -C "$RUNNER_TEMP/zig" --strip-components=1
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+      # Every test, also after a failure: one run then names all of them.
+      - run: cargo test --workspace --locked --no-fail-fast
