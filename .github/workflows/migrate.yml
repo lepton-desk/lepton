@@ -1,0 +1,54 @@
+# `lepton migrate tauri --into` on Linux: two small Tauri projects are moved and what comes
+# out is built with WPE WebKit (`tools/ci/linux/migrate.sh`). No window is opened. Arch,
+# because it packages the current WPE WebKit.
+name: migrate
+
+on:
+  push:
+    branches: [trunk, "ci/**", "feat/**"]
+    paths:
+      - "crates/cli/src/commands/migrate*.rs"
+      - "crates/template_injector/assets/**"
+      - "tools/ci/linux/migrate.sh"
+      - ".github/workflows/migrate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the run before it pointless: stop that one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tauri:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: archlinux:base
+    steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed git nodejs npm pnpm pkgconf wpewebkit wayland \
+            wayland-protocols libxcb cairo libxkbcommon xz gcc rust wlr-protocols diffutils
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/checkout@v4
+
+      - name: Zig 0.16
+        run: |
+          curl -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz"
+          mkdir -p /opt/zig && tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1
+          echo /opt/zig >> "$GITHUB_PATH"
+
+      # Two that need nothing of each other.
+      - name: CLI and SDK
+        run: |
+          cargo build --release --locked --bin lepton &
+          cli=$!
+          pnpm --dir packages/api install --frozen-lockfile
+          pnpm --dir packages/api run build
+          wait "$cli"
+
+      - name: Move and build
+        run: bash tools/ci/linux/migrate.sh target/release/lepton /tmp/migrate
