@@ -25,7 +25,8 @@ clap = { version = "4.5", features = ["derive"] }
 # Reading `lepton.config.json`, which is the one file in the workspace that is
 # genuinely JSON because a human is meant to edit it. Nothing on the IPC path
 # goes near it: that channel is zero-copy binary by construction.
-serde_json = "1"
+# `preserve_order`: `package.json` keeps the order its owner gave it.
+serde_json = { version = "1", features = ["preserve_order"] }
 
 # No error-handling crate. `std::error::Error` plus a small shared error enum
 # keeps the dependency list short and, more importantly, keeps every failure in

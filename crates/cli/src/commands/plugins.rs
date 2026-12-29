@@ -184,6 +184,8 @@ pub fn settings_text(config: &Value, plugins: &[Plugin]) -> Result<String, CliEr
             "\"plugins\" must be an object of plugin settings".to_owned(),
         ));
     };
+    // By name, not in the file's order: moving a line there would build the core again.
+    let sections: std::collections::BTreeMap<_, _> = sections.iter().collect();
     for (name, fields) in sections {
         if !plugins
             .iter()
@@ -205,6 +207,7 @@ pub fn settings_text(config: &Value, plugins: &[Plugin]) -> Result<String, CliEr
         let Value::Object(fields) = fields else {
             return Err(invalid(format!("\"plugins.{name}\" must be an object")));
         };
+        let fields: std::collections::BTreeMap<_, _> = fields.iter().collect();
         for (field, value) in fields {
             if !plain_word(field) {
                 return Err(invalid(format!(

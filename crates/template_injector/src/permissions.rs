@@ -115,6 +115,8 @@ pub fn parse_web_permissions(text: &str) -> Result<Option<Vec<(String, String)>>
         };
         pairs.push((kind.clone(), policy.to_owned()));
     }
+    // Not the file's order: moving a line there would build the core again.
+    pairs.sort();
     let asks = pairs.iter().any(|(_, policy)| policy == "ask");
     if asks {
         let granted = parse_permissions(text)?.unwrap_or_default();

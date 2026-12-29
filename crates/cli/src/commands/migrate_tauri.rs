@@ -11,8 +11,10 @@ use serde_json::Value;
 
 use super::CliError;
 use super::migrate::{Effort, Finding, Survey};
-use super::migrate_source::{commands, imports, page_sources, quotes, read, sources};
+use super::migrate_move::Command;
+use super::migrate_source::{commands, imports, page_sources, quotes, read, signature, sources};
 use super::migrate_tauri_config::{Config, caution, load, version};
+use super::migrate_tauri_project::project;
 
 /// A `@tauri-apps` module with a counterpart. A name in neither list has none.
 struct Module {
@@ -307,11 +309,11 @@ pub fn survey(root: &Path) -> Result<Survey, CliError> {
                 .keys()
                 .any(|(from, _)| module(from).is_some_and(|m| m.to == package))
     };
-    let packages: Vec<&str> = ["fs", "dialog", "clipboard", "os"]
+    let packages: Vec<&'static str> = ["fs", "dialog", "clipboard", "os"]
         .into_iter()
         .filter(|name| wanted(&format!("@lepton-desk/plugin-{name}")))
         .collect();
-    settings(&configs, &packages, root, &mut survey);
+    settings(&configs, &mut survey);
     for ((from, name), place) in calls {
         survey.findings.push(call(&from, &name, place));
     }
@@ -332,12 +334,18 @@ pub fn survey(root: &Path) -> Result<Survey, CliError> {
         });
     }
     let mut listed = BTreeSet::new();
+    let mut moved = Vec::new();
     for (place, text) in &rust {
         for (line, name) in commands(text) {
             // One for each system, under `#[cfg]`, is one command.
             if !listed.insert(name.clone()) {
                 continue;
             }
+            moved.push(Command {
+                name: name.clone(),
+                signature: signature(text, line),
+                place: format!("{place}:{line}"),
+            });
             let called = page.iter().any(|(_, text)| quotes(text, &name));
             survey.findings.push(Finding {
                 effort: Effort::ByHand,
@@ -347,22 +355,25 @@ pub fn survey(root: &Path) -> Result<Survey, CliError> {
             });
         }
     }
+    survey.project = configs
+        .first()
+        .map(|config| project(root, &config.value, &manifest, packages, moved));
     Ok(survey)
 }
 
 /// The first of `paths` that is there: Tauri 2's place, then Tauri 1's.
-fn at<'a>(config: &'a Value, paths: &[&str]) -> Option<&'a Value> {
+pub fn at<'a>(config: &'a Value, paths: &[&str]) -> Option<&'a Value> {
     paths
         .iter()
         .filter_map(|path| config.pointer(path))
         .find(|value| !value.is_null())
 }
 
-fn text_at(config: &Value, paths: &[&str]) -> Option<String> {
+pub fn text_at(config: &Value, paths: &[&str]) -> Option<String> {
     at(config, paths).and_then(Value::as_str).map(str::to_owned)
 }
 
-fn windows(config: &Value) -> &[Value] {
+pub fn windows(config: &Value) -> &[Value] {
     at(config, &["/app/windows", "/tauri/windows"])
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
@@ -405,9 +416,8 @@ fn facts(config: &Value) -> Vec<(&'static str, String)> {
     facts
 }
 
-/// The shared settings, where a system's own file changes one, and the command that starts
-/// the new project with `packages`.
-fn settings(configs: &[Config], packages: &[&str], root: &Path, survey: &mut Survey) {
+/// The shared settings, and where a system's own file changes one.
+fn settings(configs: &[Config], survey: &mut Survey) {
     let shared = configs
         .first()
         .map(|config| facts(&config.value))
@@ -427,66 +437,6 @@ fn settings(configs: &[Config], packages: &[&str], root: &Path, survey: &mut Sur
             }
         }
     }
-    let known = |wanted: &str| {
-        shared
-            .iter()
-            .find(|(label, _)| *label == wanted)
-            .map(|(_, value)| value.as_str())
-    };
-    if let Some(template) = template(root) {
-        let mut command = format!(
-            "lepton new \"{}\" --template {template}",
-            known("productName").unwrap_or("App")
-        );
-        if let Some(identifier) = known("identifier") {
-            command.push_str(&format!(" --identifier {identifier}"));
-        }
-        if !packages.is_empty() {
-            command.push_str(&format!(" --plugins {}", packages.join(",")));
-        }
-        survey.settings.push(("start with".to_owned(), command));
-    }
-}
-
-/// The template nearest to the page's `package.json`; none for a framework there is no
-/// plain template for.
-fn template(root: &Path) -> Option<String> {
-    let package: Value = std::fs::read_to_string(root.join("package.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())?;
-    let has = |name: &str| {
-        ["dependencies", "devDependencies"]
-            .iter()
-            .any(|key| package.get(key).and_then(|list| list.get(name)).is_some())
-    };
-    if [
-        "next",
-        "nuxt",
-        "astro",
-        "@sveltejs/kit",
-        "@angular/core",
-        "preact",
-    ]
-    .iter()
-    .any(|name| has(name))
-    {
-        return None;
-    }
-    let framework = [
-        ("react", "react"),
-        ("vue", "vue"),
-        ("svelte", "svelte"),
-        ("solid-js", "solid"),
-    ]
-    .iter()
-    .find(|(package, _)| has(package))
-    .map_or("vanilla", |(_, template)| *template);
-    let language = if root.join("tsconfig.json").exists() {
-        "ts"
-    } else {
-        "js"
-    };
-    Some(format!("{framework}-{language}"))
 }
 
 /// What the configuration and the Rust code ask for that is not a call of the page.
@@ -660,13 +610,14 @@ mod tests {
             "the window's shape is read: {:?}",
             found.settings
         );
-        ensure!(
-            found.settings.contains(&(
-                "start with".to_owned(),
-                "lepton new \"My Notes\" --template react-ts --identifier com.example.notes --plugins fs".to_owned()
-            )),
-            "the new project's command is given: {:?}",
-            found.settings
+        let project = found.project.ok_or_else(|| fail("a project", "none"))?;
+        assert_eq!(project.manifest.plugins, vec!["fs"]);
+        assert_eq!(project.manifest.identifier, "com.example.notes");
+        assert_eq!(project.manifest.window_width, 800);
+        ensure!(!project.decorated, "the window has no title bar");
+        assert_eq!(
+            project.commands.first().map(|c| c.signature.as_str()),
+            Some("async fn greet(name: &str) -> String")
         );
         Ok(())
     }

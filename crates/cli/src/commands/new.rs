@@ -362,7 +362,7 @@ impl Staging {
 }
 
 /// Refuses to write into a directory that already holds something.
-fn refuse_existing(root: &Path) -> Result<(), CliError> {
+pub(super) fn refuse_existing(root: &Path) -> Result<(), CliError> {
     let Ok(entries) = std::fs::read_dir(root) else {
         // A directory that does not exist yet is the good case, and `read_dir`'s
         // error is the only way to know which of the two this is without guessing.
@@ -374,7 +374,7 @@ fn refuse_existing(root: &Path) -> Result<(), CliError> {
     }
 
     Err(CliError::Invalid(format!(
-        "{} already exists and is not empty. Choose another directory with --directory, or remove it first.",
+        "{} already exists and is not empty. Choose another directory, or remove it first.",
         root.display()
     )))
 }

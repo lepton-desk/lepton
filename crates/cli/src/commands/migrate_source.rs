@@ -182,6 +182,14 @@ pub fn commands(text: &str) -> Vec<(usize, String)> {
     out
 }
 
+/// The function that starts on `line`, up to its body, on one line.
+pub fn signature(text: &str, line: usize) -> String {
+    let rest: Vec<&str> = text.lines().skip(line.saturating_sub(1)).take(30).collect();
+    let rest = rest.join(" ");
+    let head = rest.split(['{', ';']).next().unwrap_or_default();
+    head.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The path as the report shows it, with `/` on every system.
 fn placed(path: &Path, root: &Path) -> String {
     path.strip_prefix(root)

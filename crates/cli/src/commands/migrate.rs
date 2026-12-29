@@ -1,6 +1,7 @@
 //! `lepton migrate <framework>` — what moving an application to Lepton takes.
 //!
-//! Reads the project and reports; writes nothing. What a page calls maps to Lepton name by
+//! Reads the project and reports; with `--into` it also writes the new project, in a new
+//! directory (`migrate_move.rs`), and never touches the old one. What a page calls maps to Lepton name by
 //! name, and what has no counterpart is said to have none: a report that promised more
 //! would be found out half way through the move. The backend is never translated, only
 //! listed, since each command becomes a Zig function somebody has to write.
@@ -9,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::migrate_move::{self, LIST, Made, Project};
 use super::report::{Report, shown};
 use super::{CliError, Outcome, migrate_tauri};
 
@@ -28,6 +30,11 @@ pub struct Flags {
     /// The project's directory. Default: the current one.
     #[arg(value_name = "DIR")]
     pub directory: Option<PathBuf>,
+
+    /// Also make the Lepton project, in this new directory: the page copied, an empty Zig
+    /// function for every command, and what is left to do in MIGRATION.md.
+    #[arg(long, value_name = "NEW DIR")]
+    pub into: Option<PathBuf>,
 }
 
 /// How much of the work one thing leaves.
@@ -44,9 +51,9 @@ pub enum Effort {
 }
 
 impl Effort {
-    const ALL: [Self; 4] = [Self::Same, Self::Changes, Self::ByHand, Self::Missing];
+    pub const ALL: [Self; 4] = [Self::Same, Self::Changes, Self::ByHand, Self::Missing];
 
-    const fn heading(self) -> &'static str {
+    pub const fn heading(self) -> &'static str {
         match self {
             Self::Same => "Same name, another import",
             Self::Changes => "Changes form",
@@ -78,6 +85,8 @@ pub struct Survey {
     pub findings: Vec<Finding>,
     /// What could not be read, so that nothing is left out in silence.
     pub unread: Vec<String>,
+    /// What `--into` writes from.
+    pub project: Option<Project>,
 }
 
 impl Flags {
@@ -97,6 +106,11 @@ impl Flags {
         if let Some(caution) = &survey.caution {
             report.warn("careful", caution);
         }
+        if let (Some(into), Some(project)) = (&self.into, &survey.project) {
+            let into = here.join(into);
+            let made = migrate_move::write(&root, &into, &survey, project)?;
+            return moved(&report, &into, &survey, &made);
+        }
         for line in lines(&survey, &report) {
             println!("{line}");
         }
@@ -108,6 +122,47 @@ impl Flags {
     }
 }
 
+/// What was made, and the commands that come next.
+fn moved(report: &Report, into: &Path, survey: &Survey, made: &Made) -> Outcome {
+    let left = |effort| {
+        let findings = survey.findings.iter();
+        findings.filter(|finding| finding.effort == effort).count()
+    };
+    report.fact("copied", &format!("{} files", made.copied.files));
+    report.fact(
+        "commands",
+        &format!("{} empty in src-lepton/commands.zig", made.commands),
+    );
+    report.fact(
+        "left to do",
+        &format!(
+            "{} change import, {} change form, {} in Zig, {} not in Lepton",
+            left(Effort::Same),
+            left(Effort::Changes),
+            left(Effort::ByHand),
+            left(Effort::Missing)
+        ),
+    );
+    for note in &made.notes {
+        report.warn("look at", note);
+    }
+    let agent = std::env::var("npm_config_user_agent").ok();
+    let (manager, _) = super::package_manager::detect(into, agent.as_deref(), false);
+    super::new_setup::prepare_for(into, manager)?;
+    let manager = manager.program();
+    let run = if manager == "npm" { "npm run" } else { manager };
+    println!(
+        "\n  What is left is listed in {}. Then:",
+        shown(&into.join(LIST))
+    );
+    println!(
+        "\n    cd \"{}\"\n    {manager} install\n    {run} lepton dev",
+        shown(into)
+    );
+    println!("\n  The old project is as it was.");
+    Ok(())
+}
+
 fn closing(root: &Path) -> String {
     let place = if std::env::current_dir().is_ok_and(|here| here == root) {
         "this project".to_owned()
@@ -116,7 +171,7 @@ fn closing(root: &Path) -> String {
     };
     format!(
         "Nothing was written: {place} is as it was. Calls are found by reading the text, so \
-         one made up at run time is not listed."
+         one made up at run time is not listed.\n  --into <NEW DIR> makes the Lepton project there."
     )
 }
 
