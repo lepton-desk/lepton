@@ -1,12 +1,18 @@
 // The page of the permission check (`wpe` and `windows` workflows): what `"ask"` in
 // `webPermissions` and the ready-made prompt do in a real window. The title says what the
-// page waits for (`PERM-WAIT click`, `PERM-WAIT prompt <kinds>`), and at the end:
+// page waits for (`PERM-WAIT click`, `PERM-WAIT prompt <kinds>`), how far it got before the
+// first question (`PERM-STEP <step>`: the last one is where it stopped), and at the end:
 //   PERM notifications=<answer> clicked=<whether it took a click> asked=<kinds>@<origin>
 //        state=<Notification.permission> geolocation=<error code> after=<seconds>
 //        expired=<whether the signal aborted> prompts=<dialogs seen open> left=<still there>
 // The script allows notifications with Tab and Enter ("Don't allow" has the focus) and
 // never answers geolocation, so the core denies it after a minute and the prompt goes.
 import { onPermissionRequest, permissionPrompt } from "@lepton-desk/api/permission";
+
+const step = (name: string) => {
+  document.title = `PERM-STEP ${name}`;
+};
+step("script");
 
 // A strict policy: the prompt's style must not need an exception.
 const policy = document.createElement("meta");
@@ -15,8 +21,12 @@ policy.content = "style-src 'none'";
 document.head.append(policy);
 
 const failures: string[] = [];
-addEventListener("unhandledrejection", (event) => failures.push(String(event.reason)));
-addEventListener("error", (event) => failures.push(event.message));
+const failed = (what: string) => {
+  failures.push(what);
+  if (document.title.startsWith("PERM-STEP")) step(`failed: ${what}`);
+};
+addEventListener("unhandledrejection", (event) => failed(String(event.reason)));
+addEventListener("error", (event) => failed(event.message));
 
 const open = () => document.querySelectorAll("[data-lepton-permission]").length;
 const seen: string[] = [];
@@ -37,6 +47,7 @@ await onPermissionRequest((request) => {
   return answer;
 });
 
+step(`asking, state=${Notification.permission} isolated=${crossOriginIsolated}`);
 let answer = await Notification.requestPermission();
 let clicked = false;
 if (seen.length === 0) {

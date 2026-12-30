@@ -200,6 +200,11 @@ both are listed here, though the Linux beta.2 core already answers them.
 
 ### Fixed
 
+- Windows: a page could start before the transport was in WebView2, and then every call failed
+  with "not running inside a Lepton window". `AddScriptToExecuteOnDocumentCreated` is
+  asynchronous and the page was navigated to without waiting for it (4 of 5 starts of a small
+  packaged page; none of 6 since, `webview2/view.zig`). It was the `windows` workflow's blank
+  permission page.
 - Windows cut a window title at 170 bytes, and one cut inside a letter such as "ğ" was not
   shown at all: the old title stayed. Up to 511 bytes now, cut at a character; the same cut
   (`window/title.zig`) on Linux.

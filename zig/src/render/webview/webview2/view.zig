@@ -134,6 +134,7 @@ const Startup = struct {
     environment: ?*c.ICoreWebView2Environment = null,
     controller: ?*c.ICoreWebView2Controller = null,
     failed: ?c.HRESULT = null,
+    script: ?c.HRESULT = null,
 };
 var startup: Startup = .{};
 
@@ -200,6 +201,10 @@ fn controllerArrived() bool {
     return startup.controller != null;
 }
 
+fn scriptArrived() bool {
+    return startup.script != null;
+}
+
 // --- the view ------------------------------------------------------------------------------
 
 pub const View = struct {
@@ -236,7 +241,7 @@ pub const View = struct {
     new_windows: c.ICoreWebView2NewWindowRequestedEventHandler = NewWindows.make(),
     navigations: c.ICoreWebView2NavigationStartingEventHandler = Navigations.make(),
     fullscreens: c.ICoreWebView2ContainsFullScreenElementChangedEventHandler = Fullscreens.make(),
-    script_added: c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler = ScriptAdded.make(),
+    script_added: ScriptAddedHandler = ScriptAdded.make(),
     permission_requests: c.ICoreWebView2PermissionRequestedEventHandler = permissions.Handler.make(),
     /// The page's `console` in the terminal, Debug builds only (`console.zig`).
     console_messages: c.ICoreWebView2DevToolsProtocolEventReceivedEventHandler = console.Received.make(),
@@ -399,20 +404,26 @@ pub const View = struct {
     }
 
     /// `globalThis.__lepton` before every document's own scripts, sized for the ring.
+    /// Returns once WebView2 has it: a page navigated to earlier can start without it
+    /// ("not running inside a Lepton window", measured).
     pub fn injectTransport(self: *View, region_len: usize) bool {
         self.transport_len = region_len;
-        return self.addTransportTo(self.webview);
+        startup.script = null;
+        if (!self.addTransportTo(self.webview, &self.script_added)) return false;
+        waitFor(scriptArrived) catch return false;
+        return wv.ok(startup.script.?);
     }
 
-    /// The same transport for another view of this application (`popup.zig`).
-    pub fn addTransportTo(self: *View, core: *c.ICoreWebView2) bool {
+    /// The same transport for another view of this application (`popup.zig`); `added` hears
+    /// when it is in place.
+    pub fn addTransportTo(self: *View, core: *c.ICoreWebView2, added: *ScriptAddedHandler) bool {
         if (self.transport_len == 0) return false;
         var source: [16384]u8 = undefined;
         const text = transport.script(&source, self.transport_len, &self.bridge.registry, self.bridge.pageOrigin(), self.bridge.application) catch return false;
         var wide: [16384:0]u16 = undefined;
         const units = std.unicode.utf8ToUtf16Le(wide[0 .. wide.len - 1], text) catch return false;
         wide[units] = 0;
-        return wv.ok(core.lpVtbl.*.AddScriptToExecuteOnDocumentCreated.?(core, &wide, &self.script_added));
+        return wv.ok(core.lpVtbl.*.AddScriptToExecuteOnDocumentCreated.?(core, &wide, added));
     }
 
     pub fn load(self: *View, location: [:0]const u8) void {
@@ -628,7 +639,8 @@ fn onFullscreen(this: [*c]c.ICoreWebView2ContainsFullScreenElementChangedEventHa
     return c.S_OK;
 }
 
-fn onScriptAdded(_: [*c]c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, _: c.HRESULT, _: c.LPCWSTR) callconv(.winapi) c.HRESULT {
+fn onScriptAdded(_: [*c]ScriptAddedHandler, hr: c.HRESULT, _: c.LPCWSTR) callconv(.winapi) c.HRESULT {
+    startup.script = hr;
     return c.S_OK;
 }
 
@@ -638,7 +650,8 @@ const CloseRequests = wv.Handler(c.ICoreWebView2WindowCloseRequestedEventHandler
 const NewWindows = wv.Handler(c.ICoreWebView2NewWindowRequestedEventHandler, c.ICoreWebView2NewWindowRequestedEventHandlerVtbl, &c.IID_ICoreWebView2NewWindowRequestedEventHandler, onNewWindow);
 const Navigations = wv.Handler(c.ICoreWebView2NavigationStartingEventHandler, c.ICoreWebView2NavigationStartingEventHandlerVtbl, &c.IID_ICoreWebView2NavigationStartingEventHandler, onNavigation);
 const Fullscreens = wv.Handler(c.ICoreWebView2ContainsFullScreenElementChangedEventHandler, c.ICoreWebView2ContainsFullScreenElementChangedEventHandlerVtbl, &c.IID_ICoreWebView2ContainsFullScreenElementChangedEventHandler, onFullscreen);
-const ScriptAdded = wv.Handler(c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerVtbl, &c.IID_ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, onScriptAdded);
+const ScriptAddedHandler = c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler;
+const ScriptAdded = wv.Handler(ScriptAddedHandler, c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerVtbl, &c.IID_ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, onScriptAdded);
 
 /// Whether this build contains the WebView2 path.
 pub fn is_available() bool {

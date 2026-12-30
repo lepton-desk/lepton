@@ -29,6 +29,7 @@ const Popup = struct {
     resources: c.ICoreWebView2WebResourceRequestedEventHandler = Resources.make(),
     titles: c.ICoreWebView2DocumentTitleChangedEventHandler = Titles.make(),
     closes: c.ICoreWebView2WindowCloseRequestedEventHandler = Closes.make(),
+    script_added: c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler = ScriptAdded.make(),
 };
 var popups: [4]Popup = @splat(.{});
 
@@ -50,7 +51,6 @@ pub fn open(host: *View, args: *c.ICoreWebView2NewWindowRequestedEventArgs) bool
     window.attach(hwnd, &slot.owner);
     const environment = host.environment;
     if (!wv.ok(environment.lpVtbl.*.CreateCoreWebView2Controller.?(environment, hwnd, &slot.created))) {
-        finishRequest(slot);
         close(slot);
         return false;
     }
@@ -81,7 +81,6 @@ fn onCreated(
     const slot = slotOf("created", this);
     const host = slot.host orelse return c.S_OK;
     if (!wv.ok(hr) or controller == null) {
-        finishRequest(slot);
         close(slot);
         return c.S_OK;
     }
@@ -89,13 +88,11 @@ fn onCreated(
     slot.controller = controller;
     var core: [*c]c.ICoreWebView2 = null;
     if (!wv.ok(controller.*.lpVtbl.*.get_CoreWebView2.?(controller, &core)) or core == null) {
-        finishRequest(slot);
         close(slot);
         return c.S_OK;
     }
     slot.webview = core;
     View.configure(core);
-    _ = host.addTransportTo(core);
     var token: c.EventRegistrationToken = undefined;
     _ = core.*.lpVtbl.*.AddWebResourceRequestedFilter.?(core, View.filter, c.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
     _ = core.*.lpVtbl.*.add_WebResourceRequested.?(core, &slot.resources, &token);
@@ -112,12 +109,26 @@ fn onCreated(
     // handlers read only their arguments and the one bridge, so the main view's serve.
     permissions.watch(core, &host.bridge, &host.permission_requests);
     downloads.watch(core, &host.bridge, &host.downloads_starting);
-    if (slot.args) |args| _ = args.lpVtbl.*.put_NewWindow.?(args, core);
+    // The page loads once the request is finished, so the transport goes in first.
+    if (!host.addTransportTo(core, &slot.script_added)) present(slot);
+    return c.S_OK;
+}
+
+fn onScriptAdded(this: [*c]c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, _: c.HRESULT, _: c.LPCWSTR) callconv(.winapi) c.HRESULT {
+    present(slotOf("script_added", this));
+    return c.S_OK;
+}
+
+/// Hands the new view to the opener, which loads the page in it, and shows the window.
+/// Nothing when the popup was closed meanwhile.
+fn present(slot: *Popup) void {
+    const controller = slot.controller orelse return;
+    const args = slot.args orelse return;
+    _ = args.lpVtbl.*.put_NewWindow.?(args, slot.webview);
     finishRequest(slot);
     window.show(slot.hwnd);
-    _ = controller.*.lpVtbl.*.put_IsVisible.?(controller, c.TRUE);
+    _ = controller.lpVtbl.*.put_IsVisible.?(controller, c.TRUE);
     fit(slot);
-    return c.S_OK;
 }
 
 fn fit(slot: *Popup) void {
@@ -127,6 +138,7 @@ fn fit(slot: *Popup) void {
 }
 
 fn close(slot: *Popup) void {
+    finishRequest(slot);
     if (slot.controller) |controller| {
         _ = controller.lpVtbl.*.Close.?(controller);
         _ = controller.lpVtbl.*.Release.?(controller);
@@ -140,7 +152,6 @@ fn close(slot: *Popup) void {
 pub fn closeAll() void {
     for (&popups) |*slot| {
         if (slot.used) {
-            finishRequest(slot);
             close(slot);
         }
     }
@@ -192,3 +203,4 @@ const Created = wv.Handler(c.ICoreWebView2CreateCoreWebView2ControllerCompletedH
 const Resources = wv.Handler(c.ICoreWebView2WebResourceRequestedEventHandler, c.ICoreWebView2WebResourceRequestedEventHandlerVtbl, &c.IID_ICoreWebView2WebResourceRequestedEventHandler, onResource);
 const Titles = wv.Handler(c.ICoreWebView2DocumentTitleChangedEventHandler, c.ICoreWebView2DocumentTitleChangedEventHandlerVtbl, &c.IID_ICoreWebView2DocumentTitleChangedEventHandler, onTitle);
 const Closes = wv.Handler(c.ICoreWebView2WindowCloseRequestedEventHandler, c.ICoreWebView2WindowCloseRequestedEventHandlerVtbl, &c.IID_ICoreWebView2WindowCloseRequestedEventHandler, onCloseRequest);
+const ScriptAdded = wv.Handler(c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerVtbl, &c.IID_ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, onScriptAdded);
