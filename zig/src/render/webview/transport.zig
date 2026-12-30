@@ -263,6 +263,11 @@ fn writeJsonString(out: []u8, text: []const u8) error{NoSpaceLeft}![]const u8 {
 /// page the window navigated to, `about:srcdoc`, an embedded frame — it defines nothing,
 /// so that document has neither `__lepton` nor the run's key (`secret.zig`), nor the
 /// cookie shim.
+///
+/// `window.open` starts a window at `about:blank`, and a page of the opener's origin then
+/// takes over its global object, for which WebView2 does not run the script again
+/// (measured). So there it leaves a getter, which starts the transport when the
+/// application's own page first reads it and answers `undefined` in any other document.
 pub fn script(out: []u8, region_len: usize, commands: *const registry.Registry, page_origin: []const u8, application: Application) error{NoSpaceLeft}![:0]const u8 {
     // The application's commands are known when the application is built, not when the
     // core is, so their table is written here at run time beside the comptime layout.
@@ -274,8 +279,8 @@ pub fn script(out: []u8, region_len: usize, commands: *const registry.Registry, 
         \\(() => {{
         \\  "use strict";
         \\  if (globalThis.__lepton !== undefined) return;
-        \\  const own = location.href.startsWith("{s}/") || ("{s}" !== "" && location.origin === "{s}");
-        \\  if (!own) return;
+        \\  const own = () => location.href.startsWith("{s}/") || ("{s}" !== "" && location.origin === "{s}");
+        \\  const start = () => {{
         \\{s}
         \\  const layout = Object.freeze({s});
         \\  const bytes = new Uint8Array({d});
@@ -345,8 +350,18 @@ pub fn script(out: []u8, region_len: usize, commands: *const registry.Registry, 
         \\        return fetch("{s}", {{ cache: "no-store" }}).then(() => undefined, () => undefined);
         \\      }},
         \\    }}),
+        \\    configurable: false,
         \\  }});
         \\  refresh();
+        \\  }};
+        \\  if (own()) start();
+        \\  else if (location.href === "about:blank" && opener !== null) {{
+        \\    Object.defineProperty(globalThis, "__lepton", {{ configurable: true, get() {{
+        \\      if (!own()) return undefined;
+        \\      start();
+        \\      return globalThis.__lepton;
+        \\    }} }});
+        \\  }}
         \\}})();
         \\
     , .{ core_origin, quotableOrigin(page_origin), quotableOrigin(page_origin), cookie_shim, layout_object, region_len, coreUrl(region_name), retry_ms, app, who, coreUrl(close_name) }, 0);
@@ -497,7 +512,7 @@ test "the transport defines itself only in the application's own page" {
     var buffer: [8192]u8 = undefined;
     const packaged = try script(&buffer, 1, &no_commands, "", .{});
     try std.testing.expect(std.mem.indexOf(u8, packaged, "location.href.startsWith(\"" ++ core_origin ++ "/\")") != null);
-    try std.testing.expect(std.mem.indexOf(u8, packaged, "if (!own) return;") != null);
+    try std.testing.expect(std.mem.indexOf(u8, packaged, "if (own()) start();") != null);
     // Every core URL carries the key; none is left as the marker.
     try std.testing.expect(std.mem.indexOf(u8, packaged, secret.marker) == null);
 

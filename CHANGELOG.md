@@ -205,6 +205,10 @@ both are listed here, though the Linux beta.2 core already answers them.
   asynchronous and the page was navigated to without waiting for it (4 of 5 starts of a small
   packaged page; none of 6 since, `webview2/view.zig`). It was the `windows` workflow's blank
   permission page.
+- Windows: a page of the application opened with `window.open` had no transport unless it was
+  opened with `noopener`: WebView2 ran the document-start script for the first `about:blank`
+  only, and the page took over that document's global object. The script now leaves a getter
+  there, which starts the transport when the page reads it (`webview/transport.zig`).
 - Windows cut a window title at 170 bytes, and one cut inside a letter such as "ğ" was not
   shown at all: the old title stayed. Up to 511 bytes now, cut at a character; the same cut
   (`window/title.zig`) on Linux.
