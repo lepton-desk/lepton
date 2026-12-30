@@ -13,8 +13,10 @@ use serde_json::Value;
 use super::CliError;
 use super::migrate::{Effort, Finding, Survey};
 use super::migrate_source::{clauses, is_word, members, page_sources, read, sources};
-use super::migrate_wails_go::{MODULE, bound, constructed, direct, number, position, text, wails};
-use super::migrate_wails_names::{BACKEND, SECOND, SERVICES, THIRD};
+use super::migrate_wails_go::{
+    BACKEND, MODULE, SERVICES, bound, constructed, direct, number, position, text, wails,
+};
+use super::migrate_wails_names::{SECOND, THIRD};
 
 /// The major versions there are names for.
 const KNOWN: [u64; 2] = [2, 3];
