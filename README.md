@@ -9,7 +9,7 @@ engine at all.
 [Getting started](https://lepton-desk.vercel.app/docs/getting-started/) ·
 [Documentation](https://lepton-desk.vercel.app/docs/configuration/) ·
 [Releases](https://github.com/lepton-desk/lepton/releases) ·
-[Türkçe](https://lepton-desk.vercel.app/tr/)
+[Türkçe](README.tr.md)
 
 > **Status: beta.** The stable version is **0.1.8**, for Linux. **0.1.9-beta.2** adds
 > Windows. **0.1.9-beta.3**, the last beta before 0.1.9, is not on npm yet; what comes with
