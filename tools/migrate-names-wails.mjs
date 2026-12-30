@@ -37,11 +37,8 @@ const OBJECTS = {
 
 /** The last version of a major, as Go's module proxy has it; `null` when there is none. */
 async function released(major) {
-  const answer = await fetch(`https://proxy.golang.org/${MODULE}/v${major}/@latest`, {
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (answer.status === 404 || answer.status === 410) return null;
-  if (!answer.ok) throw new Error(`Go's proxy on Wails ${major}: ${answer.status}`);
+  const answer = await get(`https://proxy.golang.org/${MODULE}/v${major}/@latest`, [404, 410]);
+  if (!answer.ok) return null;
   // A major that never was is an empty answer, not always a 404.
   const text = await answer.text();
   return text === "" ? null : JSON.parse(text).Version;

@@ -5,11 +5,12 @@ import { gunzipSync } from "node:zlib";
 
 export const REGISTRY = "https://registry.npmjs.org";
 
-export async function get(url) {
+/** `url`'s answer, asked three times; a status in `accepted` is an answer too. */
+export async function get(url, accepted = []) {
   for (let attempt = 1; ; attempt += 1) {
     try {
       const answer = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-      if (answer.ok) return answer;
+      if (answer.ok || accepted.includes(answer.status)) return answer;
       throw new Error(`${url}: ${answer.status}`);
     } catch (error) {
       if (attempt === 3) throw error;
