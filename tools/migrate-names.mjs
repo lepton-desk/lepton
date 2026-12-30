@@ -11,75 +11,20 @@
 //
 // The packages are read in memory, checked against npm's integrity, and never run. Only
 // what exists at run time is compared: types are not calls. `.github/workflows/
-// migrate-names.yml` runs this every week.
-import { createHash } from "node:crypto";
+// migrate-names.yml` runs this every week. Wails has its own: `migrate-names-wails.mjs`.
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync } from "node:zlib";
+import { exported, get, packed, REGISTRY } from "./npm-names.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const RECORD = join(root, "tools/migrate-names.json");
 const TABLES = "crates/cli/src/commands/migrate_tauri.rs";
-const REGISTRY = "https://registry.npmjs.org";
-
-async function get(url) {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      const answer = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-      if (answer.ok) return answer;
-      throw new Error(`${url}: ${answer.status}`);
-    } catch (error) {
-      if (attempt === 3) throw error;
-      await new Promise((wake) => setTimeout(wake, 2_000 * attempt));
-    }
-  }
-}
-
-/** The files of an npm tarball: path without `package/`, and text. */
-function* files(tar) {
-  const text = (at, length) => tar.toString("utf8", at, at + length).replace(/\0.*$/s, "");
-  for (let at = 0; at + 512 <= tar.length && tar[at] !== 0; ) {
-    const size = Number.parseInt(text(at + 124, 12).trim() || "0", 8);
-    const prefix = text(at + 345, 155);
-    const name = (prefix ? `${prefix}/` : "") + text(at, 100);
-    const type = String.fromCharCode(tar[at + 156]);
-    if (type === "0" || type === "\0") {
-      yield [name.replace(/^[^/]+\//, ""), tar.toString("utf8", at + 512, at + 512 + size)];
-    }
-    at += 512 + Math.ceil(size / 512) * 512;
-  }
-}
-
-/** The run-time names an ES module exports. */
-function exported(where, source) {
-  const code = source.replace(/\/\*.*?\*\//gs, "").replace(/^\s*\/\/.*$/gm, "");
-  if (/\bexport\s*\*(?!\s*as\b)/.test(code)) {
-    throw new Error(`${where} has \`export *\`, which this script does not follow`);
-  }
-  const names = new Set();
-  for (const [, list] of code.matchAll(/\bexport\s*\{([^}]*)\}/g)) {
-    for (const entry of list.split(",")) {
-      const name = entry
-        .trim()
-        .split(/\s+as\s+/)
-        .at(-1);
-      if (name && name !== "default") names.add(name);
-    }
-  }
-  const declared = /\bexport\s+(?:async\s+)?(?:function\*?|class|const|let|var)\s+([\w$]+)/g;
-  for (const [, name] of code.matchAll(declared)) names.add(name);
-  return [...names].sort().join(" ");
-}
 
 /** `{ version, modules }` of one package, its modules named as the tables name them. */
 async function read(name, about, version) {
-  const { dist } = about.versions[version];
-  const packed = Buffer.from(await (await get(dist.tarball)).arrayBuffer());
-  const integrity = `sha512-${createHash("sha512").update(packed).digest("base64")}`;
-  if (integrity !== dist.integrity) throw new Error(`${name}@${version} is not what npm lists`);
   const modules = {};
-  for (const [path, source] of files(gunzipSync(packed))) {
+  for (const [path, source] of await packed(name, about, version)) {
     const module =
       name === "api" ? /^([\w-]+)\.js$/.exec(path)?.[1] : path === "dist-js/index.js" && name;
     if (!module || module === "index") continue;
