@@ -14,11 +14,12 @@
 
 const std = @import("std");
 const payload = @import("payload.zig");
+const running = @import("running.zig");
 const win = @import("win.zig");
 const c = win.c;
 const W = win.W;
 
-pub const Error = win.Error || payload.Error || error{ Cancelled, OutOfMemory, Newer, Foreign };
+pub const Error = win.Error || payload.Error || error{ Cancelled, OutOfMemory, Newer, Foreign, Running };
 
 /// What is in the install folder before this setup runs.
 pub const State = enum { fresh, upgrade, same, newer, foreign };
@@ -116,12 +117,24 @@ pub const Progress = struct {
     }
 };
 
-pub fn install(job: *const Plan, progress: Progress) Error!void {
+/// `error.Running` while `program` runs, or closes it first when the user agreed.
+fn makeWay(program: *const win.Path, close_running: bool) Error!void {
+    if (!running.is(program)) return;
+    if (!close_running) return error.Running;
+    try running.close(program);
+}
+
+/// The installed program is not stopped unless `close_running`: `error.Running` then says
+/// that it runs, with nothing changed.
+pub fn install(job: *const Plan, close_running: bool, progress: Progress) Error!void {
     switch (job.state) {
         .fresh, .upgrade, .same => {},
         .newer => return error.Newer,
         .foreign => return error.Foreign,
     }
+    // The program as the installed version names it: an update may have renamed it.
+    const program: ?win.Path = if (readInstalled(&job.dir)) |old| try job.dir.join(old.program) else null;
+    if (program) |*path| if (!close_running and running.is(path)) return error.Running;
     const staging = try job.dir.withSuffix(W(".setup-new"));
     try win.deleteTree(&staging);
     try win.createDirs(&staging);
@@ -163,8 +176,10 @@ pub fn install(job: *const Plan, progress: Progress) Error!void {
     if (win.exists(&job.dir)) {
         const old = try job.dir.withSuffix(W(".setup-old"));
         try win.deleteTree(&old);
-        // A running program keeps its folder from being renamed: nothing is changed yet.
-        try win.rename(&job.dir, &old);
+        // Closed only now, with the new version unpacked: the shortest time without it. What
+        // still holds the folder keeps it from being renamed, and nothing is changed yet.
+        if (program) |*path| try makeWay(path, close_running);
+        try win.renameFolder(&job.dir, &old);
         win.rename(&staging, &job.dir) catch |err| {
             win.rename(&old, &job.dir) catch {};
             return err;
@@ -252,11 +267,12 @@ fn shortcutPath(product: []const u8) Error!win.Path {
 }
 
 /// Removes what `install` wrote into `dir` for `manifest`, and the application's data too
-/// when `remove_data` is set.
-pub fn uninstall(dir: *const win.Path, manifest: payload.Manifest, remove_data: bool, progress: Progress) Error!void {
+/// when `remove_data` is set. A running program is treated as `install` treats it.
+pub fn uninstall(dir: *const win.Path, manifest: payload.Manifest, remove_data: bool, close_running: bool, progress: Progress) Error!void {
     @setEvalBranchQuota(20_000);
     const program = try dir.join(manifest.program);
-    // A running program cannot be renamed: checked before anything is removed. One that is
+    try makeWay(&program, close_running);
+    // Something else may hold the file: checked before anything is removed. One that is
     // already gone does not stop the rest from going.
     const aside = try program.withSuffix(W(".setup-check"));
     if (win.rename(&program, &aside)) |_| {
@@ -329,7 +345,7 @@ pub fn uninstall(dir: *const win.Path, manifest: payload.Manifest, remove_data: 
         }
     } else try win.deleteFile(&remover);
     try win.deleteFile(&list_path);
-    win.removeEmptyDir(dir);
+    win.removeEmptyFolder(dir);
     // `%LOCALAPPDATA%\Programs` too, when nothing else is in it, as the MSI does.
     win.removeEmptyDir(&dir.parent());
 }

@@ -18,6 +18,9 @@ both are listed here, though the Linux beta.2 core already answers them.
 
 ### Added
 
+- setup.exe closes the application when it is open (`setup/running.zig`, Windows' Restart
+  Manager): the window asks first, `/S` still ends with 4 and `/S /CLOSE` closes it. It is
+  asked to close as signing out asks, never ended by force.
 - `lepton migrate tauri [DIR]` (`commands/migrate*.rs`): what moving a Tauri 1 or 2 project
   takes. The settings that carry over and the `lepton new` line to start with, then every
   `@tauri-apps` call, plugin and `#[tauri::command]` by the work it leaves, with its file and

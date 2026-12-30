@@ -6,7 +6,8 @@
 //! one it is the `uninstall.exe` an install left in the program's folder, and it removes
 //! what `.lepton-setup` beside it names.
 //!
-//! `/S` does either without a window. Exit codes: 0 done, 1 failed, 2 a newer version is
+//! `/S` does either without a window; `/CLOSE` with it closes the program when it runs,
+//! which `/S` alone leaves running. Exit codes: 0 done, 1 failed, 2 a newer version is
 //! installed, 3 the folder holds something this setup did not install, 4 the program is
 //! running, 5 this file is damaged, 6 cancelled.
 
@@ -24,12 +25,14 @@ extern "shell32" fn CommandLineToArgvW(line: [*:0]const u16, count: *c_int) call
 
 pub fn main() u8 {
     var silent = false;
+    var close_running = false;
     var count: c_int = 0;
     if (CommandLineToArgvW(c.GetCommandLineW(), &count)) |args| {
         defer _ = c.LocalFree(@ptrCast(args));
         for (args[1..@intCast(count)]) |arg| {
             const value = std.mem.span(arg);
-            if (value.len == 2 and value[0] == '/' and (value[1] == 'S' or value[1] == 's')) silent = true;
+            if (is(value, "/s")) silent = true;
+            if (is(value, "/close")) close_running = true;
         }
     }
     // LANG_TURKISH in the user's display language.
@@ -39,7 +42,7 @@ pub fn main() u8 {
     const bytes = win.mapFile(&own) catch return 5;
     if (install.plan(bytes)) |plan| {
         if (!silent) return window.runInstall(&plan, language);
-        install.install(&plan, .{}) catch |err| return code(err);
+        install.install(&plan, close_running, .{}) catch |err| return code(err);
         return 0;
     } else |err| switch (err) {
         error.NoArchive => {},
@@ -62,8 +65,17 @@ pub fn main() u8 {
         return 1;
     };
     if (!silent) return window.runUninstall(&dir, manifest, language);
-    install.uninstall(&dir, manifest, false, .{}) catch |err| return code(err);
+    install.uninstall(&dir, manifest, false, close_running, .{}) catch |err| return code(err);
     return 0;
+}
+
+/// Whether `value` is the switch `name` (lower case) in any case.
+fn is(value: []const u16, name: []const u8) bool {
+    if (value.len != name.len) return false;
+    for (value, name) |unit, letter| {
+        if (unit > 0x7f or std.ascii.toLower(@intCast(unit)) != letter) return false;
+    }
+    return true;
 }
 
 /// A message box for what goes wrong before a window has anything to show.

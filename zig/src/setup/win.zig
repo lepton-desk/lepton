@@ -188,6 +188,20 @@ pub fn rename(from: *const Path, to: *const Path) Error!void {
     if (c.MoveFileExW(from.long(), to.long(), 0) == 0) return fail();
 }
 
+/// `rename` of a folder a program ran from: what it started (WebView2's processes) holds the
+/// folder for a moment after it, so one in use is tried again for five seconds.
+pub fn renameFolder(from: *const Path, to: *const Path) Error!void {
+    for (0..50) |_| {
+        rename(from, to) catch |err| {
+            if (err != error.InUse) return err;
+            c.Sleep(100);
+            continue;
+        };
+        return;
+    }
+    return rename(from, to);
+}
+
 pub fn deleteFile(path: *const Path) Error!void {
     if (c.DeleteFileW(path.long()) != 0) return;
     if (c.GetLastError() == c.ERROR_FILE_NOT_FOUND or c.GetLastError() == c.ERROR_PATH_NOT_FOUND) return;
@@ -197,6 +211,15 @@ pub fn deleteFile(path: *const Path) Error!void {
 /// Removes an empty directory; one that is not empty, or gone, is left as it is.
 pub fn removeEmptyDir(path: *const Path) void {
     _ = c.RemoveDirectoryW(path.long());
+}
+
+/// `removeEmptyDir`, tried again for five seconds while another process holds it
+/// (`renameFolder`).
+pub fn removeEmptyFolder(path: *const Path) void {
+    for (0..50) |_| {
+        if (c.RemoveDirectoryW(path.long()) != 0 or c.GetLastError() != c.ERROR_SHARING_VIOLATION) return;
+        c.Sleep(100);
+    }
 }
 
 /// Removes `path` and everything under it.
