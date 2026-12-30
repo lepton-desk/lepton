@@ -1,5 +1,5 @@
 # Whether `lepton migrate` still knows the frameworks it reads: each week, the names today's
-# Tauri packages export against the ones its tables were written from. Red means a table to
+# Tauri and Wails packages export against the ones its tables were written from. Red means a table to
 # look at, not a broken build; the log lists the names. Seconds long, nothing is built.
 #
 # GitHub runs the schedule from the default branch only.
@@ -13,15 +13,20 @@ on:
     paths:
       - ".github/workflows/migrate-names.yml"
       - "tools/migrate-names.*"
+      - "tools/migrate-names-*"
+      - "tools/npm-names.mjs"
       - "crates/cli/src/commands/migrate_tauri.rs"
+      - "crates/cli/src/commands/migrate_wails_names.rs"
 
 permissions:
   contents: read
 
 jobs:
-  tauri:
+  names:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - run: node tools/migrate-names.mjs
+      - if: ${{ !cancelled() }}
+        run: node tools/migrate-names-wails.mjs
