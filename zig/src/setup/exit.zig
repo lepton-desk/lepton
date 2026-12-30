@@ -9,7 +9,7 @@ pub fn code(err: anyerror) u8 {
     return switch (err) {
         error.Newer => 2,
         error.Foreign => 3,
-        error.InUse => 4,
+        error.InUse, error.Running => 4,
         error.CrcMismatch, error.Damaged, error.NoArchive, error.BadName, error.Unsupported, error.NoManifest, error.BadManifest => 5,
         error.Cancelled => cancelled,
         else => 1,
@@ -30,6 +30,7 @@ test "a closed window says what /S says" {
     try std.testing.expectEqual(2, closed(false, error.Newer));
     try std.testing.expectEqual(3, closed(false, error.Foreign));
     try std.testing.expectEqual(4, closed(false, error.InUse));
+    try std.testing.expectEqual(4, closed(false, error.Running));
     try std.testing.expectEqual(5, closed(false, error.CrcMismatch));
     try std.testing.expectEqual(1, closed(false, error.Windows));
 }

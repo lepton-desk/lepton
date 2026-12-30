@@ -20,4 +20,7 @@
 #if __has_include(<shellapi.h>)
 #include <shellapi.h>
 #endif
+#if __has_include(<restartmanager.h>)
+#include <restartmanager.h>
+#endif
 #endif

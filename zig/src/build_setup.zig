@@ -18,7 +18,7 @@ pub fn add(b: *std.Build) void {
     });
     support.addCModules(b, module, .{ .root = ".", .target = target, .optimize = optimize }, &.{"c_setup"});
     module.addWin32ResourceFile(.{ .file = b.path("src/setup/resources/setup.rc") });
-    for ([_][]const u8{ "user32", "gdi32", "shell32", "ole32", "advapi32", "comctl32" }) |library| {
+    for ([_][]const u8{ "user32", "gdi32", "shell32", "ole32", "advapi32", "comctl32", "rstrtmgr" }) |library| {
         module.linkSystemLibrary(library, .{});
     }
     const exe = support.throughLld(b.addExecutable(.{ .name = "setup", .root_module = module }));

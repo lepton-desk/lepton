@@ -17,7 +17,8 @@ const W = win.W;
 
 pub const Mode = enum { install, uninstall };
 
-const Phase = enum { ready, working, done, failed, refused };
+/// `running`: the application is open, and the user is asked before it is closed.
+const Phase = enum { ready, running, working, done, failed, refused };
 
 const progress_message = c.WM_APP + 1;
 const finished_message = c.WM_APP + 2;
@@ -35,6 +36,7 @@ var phase: Phase = .ready;
 var outcome: ?install.Error = null;
 var cancelled: std.atomic.Value(bool) = .init(false);
 var close_when_done = false;
+var close_running = false;
 var permille: usize = 0;
 
 var window: c.HWND = null;
@@ -240,6 +242,7 @@ fn show() void {
             .newer => .newer,
             .foreign => .foreign,
         },
+        .running => .running,
         .refused => if (job.?.state == .newer) .newer else .foreign,
         .working => if (mode == .install) .installing else .removing,
         .done => if (mode == .install) .installed else .removed,
@@ -260,13 +263,14 @@ fn show() void {
             .same => .reinstall,
             .newer, .foreign => null,
         },
+        .running => .proceed,
         .done => if (mode == .install) .open else null,
         .working, .failed, .refused => null,
     };
     if (first) |id| _ = c.SetWindowTextW(primary, format(&buffer, id).ptr);
     _ = c.ShowWindow(primary, if (first != null) c.SW_SHOW else c.SW_HIDE);
     const second: text.Id = switch (phase) {
-        .ready, .working => .cancel,
+        .ready, .running, .working => .cancel,
         .done, .failed, .refused => .close,
     };
     _ = c.SetWindowTextW(secondary, format(&buffer, second).ptr);
@@ -278,7 +282,7 @@ fn show() void {
 fn failure() text.Id {
     const err = outcome orelse return if (mode == .install) .install_failed else .remove_failed;
     return switch (err) {
-        error.InUse => .in_use,
+        error.InUse, error.Running => .in_use,
         error.CrcMismatch, error.Damaged, error.NoArchive, error.BadName, error.Unsupported, error.NoManifest, error.BadManifest => .damaged,
         else => if (mode == .install) .install_failed else .remove_failed,
     };
@@ -317,8 +321,8 @@ fn start() void {
 fn work(remove_data: bool) void {
     const progress: install.Progress = .{ .step = step, .cancelled = &cancelled };
     const result = switch (mode) {
-        .install => install.install(job.?, progress),
-        .uninstall => install.uninstall(&installed_dir, installed, remove_data, progress),
+        .install => install.install(job.?, close_running, progress),
+        .uninstall => install.uninstall(&installed_dir, installed, remove_data, close_running, progress),
     };
     outcome = if (result) |_| null else |err| err;
     _ = c.PostMessageW(window, finished_message, 0, 0);
@@ -338,6 +342,10 @@ fn procedure(hwnd: c.HWND, message: c.UINT, wparam: c.WPARAM, lparam: c.LPARAM) 
             if (id == id_primary and c.IsWindowVisible(primary) != 0) {
                 switch (phase) {
                     .ready => start(),
+                    .running => {
+                        close_running = true;
+                        start();
+                    },
                     .done => {
                         openProgram();
                         _ = c.DestroyWindow(hwnd);
@@ -369,7 +377,7 @@ fn procedure(hwnd: c.HWND, message: c.UINT, wparam: c.WPARAM, lparam: c.LPARAM) 
         },
         finished_message => {
             if (outcome) |err| {
-                phase = .failed;
+                phase = if (err == error.Running) .running else .failed;
                 if (err == error.Cancelled) close_when_done = true;
             } else phase = .done;
             if (close_when_done) {
@@ -377,7 +385,8 @@ fn procedure(hwnd: c.HWND, message: c.UINT, wparam: c.WPARAM, lparam: c.LPARAM) 
                 return 0;
             }
             show();
-            _ = c.SetFocus(if (c.IsWindowVisible(primary) != 0) primary else secondary);
+            // Closing the application is not the answer to an Enter pressed twice.
+            _ = c.SetFocus(if (phase != .running and c.IsWindowVisible(primary) != 0) primary else secondary);
             return 0;
         },
         c.WM_CTLCOLORSTATIC, c.WM_CTLCOLORBTN => {
