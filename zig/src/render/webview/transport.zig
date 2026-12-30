@@ -504,8 +504,12 @@ test "a page on the core's scheme gets document.cookie, without the shim's comme
     const text = try scriptFor(&buffer, 1);
     try std.testing.expect(std.mem.indexOf(u8, text, "Object.defineProperty(globalObject.Document.prototype, \"cookie\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, text, "cookie-averse") == null);
-    // Installed after the own-page check, so another document gets no shim either.
-    try std.testing.expect(std.mem.indexOf(u8, text, "if (!own) return;").? < std.mem.indexOf(u8, text, "__lepton.cookies").?);
+    // Inside `start`, which runs only behind the own-page check: another document gets no
+    // shim either.
+    const start = std.mem.indexOf(u8, text, "const start = () => {") orelse return error.TestUnexpectedResult;
+    const shim = std.mem.indexOf(u8, text, "__lepton.cookies") orelse return error.TestUnexpectedResult;
+    const check = std.mem.indexOf(u8, text, "if (own()) start();") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(start < shim and shim < check);
 }
 
 test "the transport defines itself only in the application's own page" {
