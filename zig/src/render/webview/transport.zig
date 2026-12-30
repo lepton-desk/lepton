@@ -458,7 +458,7 @@ test "the generated types name every built-in command and status" {
 }
 
 test "the layout the page reads is the layout the core writes" {
-    var buffer: [8192]u8 = undefined;
+    var buffer: [16384]u8 = undefined;
     const text = try scriptFor(&buffer, 4096);
     try std.testing.expect(std.mem.indexOf(u8, text, "new Uint8Array(4096)") != null);
     // The Vyukov cursor and the cell grammar, as the structs lay them out.
@@ -470,7 +470,7 @@ test "the layout the page reads is the layout the core writes" {
 }
 
 test "the page gets invoke's offsets and command ids from the structs" {
-    var buffer: [8192]u8 = undefined;
+    var buffer: [16384]u8 = undefined;
     const text = try scriptFor(&buffer, 1);
     var needle: [96]u8 = undefined;
     var url: [128]u8 = undefined;
@@ -482,7 +482,7 @@ test "the page gets invoke's offsets and command ids from the structs" {
 }
 
 test "the script is terminated for the C side and fits its buffer or refuses" {
-    var buffer: [8192]u8 = undefined;
+    var buffer: [16384]u8 = undefined;
     const text = try scriptFor(&buffer, 1);
     try std.testing.expectEqual(@as(u8, 0), buffer[text.len]);
     var tiny: [64]u8 = undefined;
@@ -492,7 +492,7 @@ test "the script is terminated for the C side and fits its buffer or refuses" {
 test "the page fetches the core's origin by absolute address, never a wildcard" {
     // Absolute so a page on the dev server (`http://127.0.0.1:5173`) reaches the core
     // rather than asking Vite for `/__lepton/region` and getting a 404.
-    var buffer: [8192]u8 = undefined;
+    var buffer: [16384]u8 = undefined;
     const text = try scriptFor(&buffer, 1);
     var url: [128]u8 = undefined;
     try std.testing.expect(std.mem.indexOf(u8, text, try keyed("fetch(`" ++ core_origin ++ "/__lepton/", "/region?after=", &url)) != null);
@@ -500,7 +500,7 @@ test "the page fetches the core's origin by absolute address, never a wildcard" 
 }
 
 test "a page on the core's scheme gets document.cookie, without the shim's comments" {
-    var buffer: [8192]u8 = undefined;
+    var buffer: [16384]u8 = undefined;
     const text = try scriptFor(&buffer, 1);
     try std.testing.expect(std.mem.indexOf(u8, text, "Object.defineProperty(globalObject.Document.prototype, \"cookie\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, text, "cookie-averse") == null);
@@ -509,18 +509,18 @@ test "a page on the core's scheme gets document.cookie, without the shim's comme
 }
 
 test "the transport defines itself only in the application's own page" {
-    var buffer: [8192]u8 = undefined;
+    var buffer: [16384]u8 = undefined;
     const packaged = try script(&buffer, 1, &no_commands, "", .{});
     try std.testing.expect(std.mem.indexOf(u8, packaged, "location.href.startsWith(\"" ++ core_origin ++ "/\")") != null);
     try std.testing.expect(std.mem.indexOf(u8, packaged, "if (own()) start();") != null);
     // Every core URL carries the key; none is left as the marker.
     try std.testing.expect(std.mem.indexOf(u8, packaged, secret.marker) == null);
 
-    var dev_buffer: [8192]u8 = undefined;
+    var dev_buffer: [16384]u8 = undefined;
     const dev = try script(&dev_buffer, 1, &no_commands, "http://127.0.0.1:5173", .{});
     try std.testing.expect(std.mem.indexOf(u8, dev, "location.origin === \"http://127.0.0.1:5173\"") != null);
     // An origin with a quote is not quoted into the script.
-    var odd_buffer: [8192]u8 = undefined;
+    var odd_buffer: [16384]u8 = undefined;
     const odd = try script(&odd_buffer, 1, &no_commands, "http://x\"+alert(1)+\"", .{});
     try std.testing.expect(std.mem.indexOf(u8, odd, "alert") == null);
 }
