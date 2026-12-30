@@ -253,6 +253,39 @@ pub fn number(options: &str, key: &str) -> Option<u32> {
     value(options, key)?.parse().ok()
 }
 
+/// The first window, where the Go code writes it as plain values.
+#[derive(Debug, Default)]
+pub struct Shape {
+    pub title: Option<String>,
+    pub size: Option<(u32, u32)>,
+    pub frameless: bool,
+}
+
+pub fn window(go: &[(String, String)]) -> Shape {
+    let options = ["options.App{", "WebviewWindowOptions{"]
+        .iter()
+        .find_map(|start| go.iter().find_map(|(_, code)| constructed(code, start)));
+    options.map_or_else(Shape::default, |options| Shape {
+        title: text(options, "Title"),
+        size: number(options, "Width").zip(number(options, "Height")),
+        frameless: value(options, "Frameless") == Some("true"),
+    })
+}
+
+impl Shape {
+    /// For the report; `None` when nothing was written plainly.
+    pub fn words(&self) -> Option<String> {
+        let mut words = Vec::new();
+        words.extend(self.title.as_ref().map(|title| format!("\"{title}\"")));
+        words.extend(
+            self.size
+                .map(|(width, height)| format!("{width} × {height}")),
+        );
+        words.extend(self.frameless.then(|| "decorations: false".to_owned()));
+        (!words.is_empty()).then(|| words.join(", "))
+    }
+}
+
 /// The line `needle` is on, from 1.
 pub fn position(code: &str, needle: &str) -> usize {
     code.find(needle)
@@ -264,7 +297,10 @@ pub struct Method {
     /// The Go type.
     pub of: String,
     pub name: String,
+    pub signature: String,
     pub place: String,
+    /// The page has the name in it.
+    pub called: bool,
 }
 
 #[derive(Debug, Default)]
@@ -492,6 +528,22 @@ fn result(code: &str, name: &str) -> Option<String> {
     (!result.is_empty()).then_some(result)
 }
 
+/// The function that starts on line `index`, up to its body, on one line.
+fn signature(code: &str, index: usize) -> String {
+    let mut words = Vec::new();
+    // A parameter list longer than this is not worth a comment.
+    for line in code.lines().skip(index).take(12) {
+        let line = line.trim();
+        // `{` ends the line, or opens and closes on it; `interface{}` and `struct{}` do not.
+        let body = line.find(" {").map(|at| &line[..at]);
+        words.push(body.unwrap_or(line));
+        if body.is_some() {
+            break;
+        }
+    }
+    words.join(" ")
+}
+
 /// The exported methods of a type, in the files of its package.
 fn methods(go: &[(String, String)], of: &Type) -> Vec<Method> {
     let mut out: Vec<Method> = Vec::new();
@@ -524,7 +576,9 @@ fn methods(go: &[(String, String)], of: &Type) -> Vec<Method> {
             out.push(Method {
                 of: of.name.clone(),
                 name,
+                signature: signature(code, index),
                 place: format!("{place}:{}", index + 1),
+                called: false,
             });
         }
     }

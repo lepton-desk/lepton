@@ -6,8 +6,7 @@
 //! would be found out half way through the move. The backend is never translated, only
 //! listed, since each command becomes a Zig function somebody has to write.
 //!
-//! Tauri (`migrate_tauri.rs`), the closest in shape, and Wails (`migrate_wails.rs`), which
-//! is only reported on so far.
+//! Tauri (`migrate_tauri.rs`), the closest in shape, and Wails (`migrate_wails.rs`).
 
 use std::path::{Path, PathBuf};
 
@@ -34,7 +33,7 @@ pub struct Flags {
     pub directory: Option<PathBuf>,
 
     /// Also make the Lepton project, in this new directory: the page copied, an empty Zig
-    /// function for every command, and what is left to do in MIGRATION.md. Tauri only.
+    /// function for every command, and what is left to do in MIGRATION.md.
     #[arg(long, value_name = "NEW DIR")]
     pub into: Option<PathBuf>,
 }
@@ -96,13 +95,6 @@ impl Flags {
         let here = std::env::current_dir().map_err(|error| {
             CliError::Invalid(format!("could not read the working directory: {error}"))
         })?;
-        if self.into.is_some() && self.framework == Framework::Wails {
-            return Err(CliError::Invalid(
-                "--into does not move a Wails project yet; without it, the report says what \
-                 moving takes"
-                    .to_owned(),
-            ));
-        }
         let root = self.directory.map_or(here.clone(), |path| here.join(path));
         let survey = match self.framework {
             Framework::Tauri => migrate_tauri::survey(&root)?,
@@ -116,7 +108,14 @@ impl Flags {
         if let Some(caution) = &survey.caution {
             report.warn("careful", caution);
         }
-        if let (Some(into), Some(project)) = (&self.into, &survey.project) {
+        if let Some(into) = &self.into {
+            let Some(project) = &survey.project else {
+                return Err(CliError::Invalid(
+                    "the page's own directory was not found in this project, so there is \
+                     nothing to move; without --into, the report says what moving takes"
+                        .to_owned(),
+                ));
+            };
             let into = here.join(into);
             let made = migrate_move::write(&root, &into, &survey, project)?;
             return moved(&report, &into, &survey, &made);
@@ -127,7 +126,7 @@ impl Flags {
         for problem in &survey.unread {
             report.warn("not read", problem);
         }
-        println!("\n  {}", closing(&root, self.framework));
+        println!("\n  {}", closing(&root));
         Ok(())
     }
 }
@@ -173,19 +172,15 @@ fn moved(report: &Report, into: &Path, survey: &Survey, made: &Made) -> Outcome 
     Ok(())
 }
 
-fn closing(root: &Path, framework: Framework) -> String {
+fn closing(root: &Path) -> String {
     let place = if std::env::current_dir().is_ok_and(|here| here == root) {
         "this project".to_owned()
     } else {
         shown(root)
     };
-    let next = match framework {
-        Framework::Tauri => "\n  --into <NEW DIR> makes the Lepton project there.",
-        Framework::Wails => "",
-    };
     format!(
         "Nothing was written: {place} is as it was. Calls are found by reading the text, so \
-         one made up at run time is not listed.{next}"
+         one made up at run time is not listed.\n  --into <NEW DIR> makes the Lepton project there."
     )
 }
 
