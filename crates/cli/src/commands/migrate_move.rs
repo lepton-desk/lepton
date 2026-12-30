@@ -21,7 +21,9 @@ pub const LIST: &str = "MIGRATION.md";
 pub struct Project {
     pub manifest: Manifest,
     pub decorated: bool,
-    /// The bundler's output, relative to the project; `None` when the page has no bundler.
+    /// What is copied: the whole old project, or the directory of its page.
+    pub from: PathBuf,
+    /// The bundler's output, relative to `from`; `None` when the page has no bundler.
     pub dist: Option<String>,
     /// The page's own directory when it has no bundler.
     pub page: String,
@@ -30,6 +32,8 @@ pub struct Project {
     pub dev_args: Option<Vec<String>>,
     /// The backend's directory: read, never copied.
     pub backend: PathBuf,
+    /// What the backend is written in.
+    pub language: &'static str,
     /// A picture Lepton's icons can be drawn from.
     pub icon: Option<PathBuf>,
     /// The old framework's own command: its package and its script leave `package.json`.
@@ -42,7 +46,10 @@ pub struct Project {
 /// One backend command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
+    /// As the report names it.
     pub name: String,
+    /// The name its function has in Zig, and Lepton's own is made from.
+    pub function: String,
     pub signature: String,
     pub place: String,
 }
@@ -79,7 +86,7 @@ pub fn write(
         )));
     }
     create(&staging)?;
-    let made = fill(root, &staging, survey, project, &planned).and_then(|made| {
+    let made = fill(&staging, survey, project, &planned).and_then(|made| {
         // An empty directory is refused as a rename's target on Windows.
         if into.exists() {
             std::fs::remove_dir(into).map_err(|error| failed("replace", into, &error))?;
@@ -94,15 +101,14 @@ pub fn write(
 }
 
 fn fill(
-    root: &Path,
     staging: &Path,
     survey: &Survey,
     project: &Project,
     planned: &lepton_template_injector::Plan,
 ) -> Result<Made, CliError> {
     let mut left = vec![project.backend.clone()];
-    left.extend(project.dist.as_ref().map(|dist| root.join(dist)));
-    let copied = copy(root, staging, &left)?;
+    left.extend(project.dist.as_ref().map(|dist| project.from.join(dist)));
+    let copied = copy(&project.from, staging, &left)?;
     let mut notes = project.notes.clone();
     notes.extend(migrate_package::write(staging, project)?);
 
@@ -119,7 +125,10 @@ fn fill(
         save(&staging.join(&file.path), &contents)?;
     }
     if !project.commands.is_empty() {
-        save(&core.join("commands.zig"), &stubs(&project.commands))?;
+        save(
+            &core.join("commands.zig"),
+            &stubs(&project.commands, project.language),
+        )?;
     }
     lepton_core_vendoring::write_into(&core.join(lepton_core_vendoring::VENDORED_CORE))
         .map_err(CliError::from)?;
@@ -176,7 +185,7 @@ fn config(project: &Project) -> Result<String, CliError> {
             project
                 .commands
                 .iter()
-                .map(|command| command_name(&command.name).into()),
+                .map(|command| command_name(&command.function).into()),
         );
     }
     if !project.decorated {
@@ -194,8 +203,14 @@ fn config(project: &Project) -> Result<String, CliError> {
 /// A command's name for the page: Lepton's are `<group>.<name>`, lowercase.
 pub fn command_name(name: &str) -> String {
     let mut out = String::from("app.");
-    for (index, c) in name.trim_start_matches('_').chars().enumerate() {
-        if c.is_ascii_uppercase() && index > 0 {
+    let letters: Vec<char> = name.trim_start_matches('_').chars().collect();
+    for (index, c) in letters.iter().enumerate() {
+        // `getURLText` is `get_url_text`: a run of capitals is one word.
+        let before = index.checked_sub(1).and_then(|at| letters.get(at));
+        let starts = before.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            || before.is_some_and(char::is_ascii_uppercase)
+                && letters.get(index + 1).is_some_and(char::is_ascii_lowercase);
+        if c.is_ascii_uppercase() && starts {
             out.push('_');
         }
         out.push(c.to_ascii_lowercase());
@@ -217,8 +232,8 @@ fn entry(template: &str, commands: &[Command]) -> Result<String, CliError> {
     for command in commands {
         listed.push_str(&format!(
             "        .{{ .name = \"{}\", .run = &moved.{} }},\n",
-            command_name(&command.name),
-            zig_name(&command.name)
+            command_name(&command.function),
+            zig_name(&command.function)
         ));
     }
     let import = "const core = @import(\"lepton_core\");\n";
@@ -242,9 +257,9 @@ fn entry(template: &str, commands: &[Command]) -> Result<String, CliError> {
 }
 
 /// `commands.zig`: every command, answering `Failed` until it is written.
-fn stubs(commands: &[Command]) -> String {
-    let mut out = String::from(
-        "//! The commands this application had in Rust, to be written again in Zig.\n\
+fn stubs(commands: &[Command], language: &str) -> String {
+    let mut out = format!(
+        "//! The commands this application had in {language}, to be written again in Zig.\n\
          //!\n\
          //! Each is listed in `main.zig` and granted in `lepton.config.json` already. Until it\n\
          //! is written it answers `Failed`, which the page sees as a rejected `invoke`.\n\
@@ -259,13 +274,13 @@ fn stubs(commands: &[Command]) -> String {
             "\n/// {}\n/// `{}`\npub fn {}(_: *AppState, _: []const u8, _: []u8) Error!usize {{\n    return error.Failed;\n}}\n",
             command.place,
             command.signature,
-            zig_name(&command.name)
+            zig_name(&command.function)
         ));
     }
     out
 }
 
-/// A Rust function's name in Zig: quoted where Zig keeps the word for itself.
+/// A function's name in Zig: quoted where Zig keeps the word for itself.
 fn zig_name(name: &str) -> String {
     const KEPT: [&str; 34] = [
         "addrspace",
@@ -342,8 +357,8 @@ fn list(
 ) -> String {
     let mut out = format!(
         "# Moving {} to Lepton\n\n\
-         The page was copied as it was and still imports the old framework's packages: it \
-         builds, and those calls fail in the window until each is changed. Take the old \
+         The page was copied as it was and still imports the old framework's packages: those \
+         calls fail in the window until each is changed. Take the old \
          packages out of `package.json` when nothing imports them.\n\n\
          Calls were found by reading the text, so one made up at run time is not here. Places \
          are the old project's.\n",
@@ -369,18 +384,18 @@ fn list(
                 let command = project
                     .commands
                     .iter()
-                    .any(|c| effort == Effort::ByHand && c.name == finding.name);
+                    .find(|c| effort == Effort::ByHand && c.name == finding.name);
                 let mut line = format!("- [ ] `{}`", finding.name);
-                if command {
+                if let Some(command) = command {
                     line.push_str(&format!(
                         ": `invoke(\"{}\", bytes)` in the page",
-                        command_name(&finding.name)
+                        command_name(&command.function)
                     ));
                 }
                 if !finding.note.is_empty() {
                     line.push_str(&format!(
                         "{} {}",
-                        if command { ";" } else { ":" },
+                        if command.is_some() { ";" } else { ":" },
                         finding.note
                     ));
                 }
@@ -440,6 +455,7 @@ mod tests {
     fn command(name: &str) -> Command {
         Command {
             name: name.to_owned(),
+            function: name.to_owned(),
             signature: format!("fn {name}()"),
             place: "src-tauri/src/lib.rs:1".to_owned(),
         }
@@ -450,6 +466,8 @@ mod tests {
         for (rust, lepton) in [
             ("greet", "app.greet"),
             ("getText", "app.get_text"),
+            ("getURLText", "app.get_url_text"),
+            ("saveLastDB", "app.save_last_db"),
             ("_hidden", "app.hidden"),
             ("name", "app.name_command"),
         ] {
@@ -480,7 +498,7 @@ mod tests {
             ensure!(text.contains(line), "main.zig should have {line}");
         }
         ensure!(
-            stubs(&commands).contains("pub fn @\"test\"(_: *AppState"),
+            stubs(&commands, "Rust").contains("pub fn @\"test\"(_: *AppState"),
             "a word Zig keeps is quoted"
         );
         assert_err!(entry("", &commands), "a main.zig with no command list");

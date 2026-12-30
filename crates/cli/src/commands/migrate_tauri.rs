@@ -342,6 +342,7 @@ pub fn survey(root: &Path) -> Result<Survey, CliError> {
                 continue;
             }
             moved.push(Command {
+                function: name.clone(),
                 name: name.clone(),
                 signature: signature(text, line),
                 place: format!("{place}:{line}"),

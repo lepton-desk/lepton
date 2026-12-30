@@ -85,19 +85,21 @@ pub fn project(
             .and_then(|window| window.get("decorations"))
             .and_then(Value::as_bool)
             != Some(false),
+        from: root.to_path_buf(),
         dist,
         page,
         scripts,
         dev_args,
         icon: Some(core.join("icons/icon.png")).filter(|icon| icon.is_file()),
         backend: core,
+        language: "Rust",
         tool: ("@tauri-apps/cli", "tauri"),
         commands,
         notes,
     }
 }
 
-fn json(path: &Path) -> Value {
+pub fn json(path: &Path) -> Value {
     std::fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str(text.trim_start_matches('\u{feff}')).ok())
@@ -161,7 +163,7 @@ fn from_the_top(path: &str) -> Option<String> {
 }
 
 /// The framework, and the dev server's flags where they are not Vite's.
-fn target(package: &Value) -> (Target, Option<Vec<String>>) {
+pub fn target(package: &Value) -> (Target, Option<Vec<String>>) {
     let has = |name: &str| {
         ["dependencies", "devDependencies"]
             .iter()

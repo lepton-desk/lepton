@@ -1,4 +1,4 @@
-# `lepton migrate tauri --into` on Linux: two small Tauri projects are moved and what comes
+# `lepton migrate --into` on Linux: small Tauri and Wails projects are moved and what comes
 # out is built with WPE WebKit (`tools/ci/linux/migrate.sh`). No window is opened. Arch,
 # because it packages the current WPE WebKit.
 name: migrate
@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tauri:
+  move:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container: archlinux:base

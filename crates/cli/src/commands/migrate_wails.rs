@@ -14,15 +14,19 @@ use super::CliError;
 use super::migrate::{Effort, Finding, Survey};
 use super::migrate_source::{clauses, is_word, members, page_sources, read, sources};
 use super::migrate_wails_go::{
-    BACKEND, MODULE, SERVICES, bound, constructed, direct, number, position, text, wails,
+    BACKEND, MODULE, Method, SERVICES, bound, direct, position, wails, window,
 };
 use super::migrate_wails_names::{SECOND, THIRD};
+use super::migrate_wails_project::project;
 
 /// The major versions there are names for.
 const KNOWN: [u64; 2] = [2, 3];
 
 /// Wails 2's runtime, as Go imports it.
 const RUNTIME: &str = "\"github.com/wailsapp/wails/v2/pkg/runtime\"";
+
+/// Wails 3's plugin for Vite.
+const PLUGIN: &str = "@wailsio/runtime/plugins/vite";
 
 /// What the binding generators write: calls of the page's own Go methods, not the page.
 const GENERATED: [&str; 2] = ["wailsjs/", "bindings/"];
@@ -65,8 +69,9 @@ pub fn survey(root: &Path) -> Result<Survey, CliError> {
     } else {
         third_settings(root, &mut survey);
     }
-    if let Some(shape) = window(&go) {
-        survey.settings.push(("window".to_owned(), shape));
+    let shape = window(&go);
+    if let Some(words) = shape.words() {
+        survey.settings.push(("window".to_owned(), words));
     }
     let requires = direct(&module);
     if requires > 0 {
@@ -77,7 +82,7 @@ pub fn survey(root: &Path) -> Result<Survey, CliError> {
     }
     from_page(&page, major, &mut survey);
     from_go(&go, &mut survey);
-    methods(&go, &page, &mut survey);
+    let methods = methods(&go, &page, &mut survey);
     if root.join("build/appicon.png").exists() {
         survey.findings.push(Finding {
             effort: Effort::Changes,
@@ -86,6 +91,7 @@ pub fn survey(root: &Path) -> Result<Survey, CliError> {
             place: "build/appicon.png".to_owned(),
         });
     }
+    survey.project = project(root, major, &go, &shape, &methods, &survey);
     Ok(survey)
 }
 
@@ -205,24 +211,6 @@ fn associations(schemes: bool, files: bool, place: &str, survey: &mut Survey) {
     }
 }
 
-/// The first window's shape, where the Go code writes it as plain values.
-fn window(go: &[(String, String)]) -> Option<String> {
-    let options = ["options.App{", "WebviewWindowOptions{"]
-        .iter()
-        .find_map(|start| go.iter().find_map(|(_, code)| constructed(code, start)))?;
-    let mut shape = Vec::new();
-    if let Some(title) = text(options, "Title") {
-        shape.push(format!("\"{title}\""));
-    }
-    if let (Some(width), Some(height)) = (number(options, "Width"), number(options, "Height")) {
-        shape.push(format!("{width} × {height}"));
-    }
-    if super::migrate_wails_go::value(options, "Frameless") == Some("true") {
-        shape.push("decorations: false".to_owned());
-    }
-    (!shape.is_empty()).then(|| shape.join(", "))
-}
-
 /// What the page takes from Wails' runtime, each once, where it is first.
 fn from_page(page: &[(String, String)], major: u64, survey: &mut Survey) {
     let mut calls: BTreeMap<String, String> = BTreeMap::new();
@@ -264,6 +252,16 @@ fn from_page(page: &[(String, String)], major: u64, survey: &mut Survey) {
         }
     }
     let names = if major == 2 { SECOND } else { THIRD };
+    if let Some((place, code)) = page.iter().find(|(_, code)| code.contains(PLUGIN)) {
+        survey.findings.push(Finding {
+            effort: Effort::Changes,
+            name: PLUGIN.to_owned(),
+            note: "take it out of Vite's plugins: without Wails' generated files it stops the \
+                   build"
+                .to_owned(),
+            place: format!("{place}:{}", position(code, PLUGIN)),
+        });
+    }
     for (name, place) in calls {
         let (effort, note) = known(names, &name);
         survey.findings.push(Finding {
@@ -358,20 +356,26 @@ fn from_go(go: &[(String, String)], survey: &mut Survey) {
 }
 
 /// The Go methods the page can call: each is a Zig command.
-fn methods(go: &[(String, String)], page: &[(String, String)], survey: &mut Survey) {
-    let found = bound(go);
+fn methods(go: &[(String, String)], page: &[(String, String)], survey: &mut Survey) -> Vec<Method> {
+    let mut found = bound(go);
     for unknown in found.unknown {
         survey.unread.push(unknown);
     }
-    for method in found.methods {
-        let called = page.iter().any(|(_, code)| says(code, &method.name));
+    for method in &mut found.methods {
+        method.called = page.iter().any(|(_, code)| says(code, &method.name));
         survey.findings.push(Finding {
             effort: Effort::ByHand,
             name: format!("{}.{}", method.of, method.name),
-            note: if called { "" } else { "not named in the page" }.to_owned(),
-            place: method.place,
+            note: if method.called {
+                ""
+            } else {
+                "not named in the page"
+            }
+            .to_owned(),
+            place: method.place.clone(),
         });
     }
+    found.methods
 }
 
 /// Whether `code` has `name(`, not as the end of a longer name.
@@ -423,6 +427,7 @@ mod tests {
             "package main\n\nimport wails \"github.com/wailsapp/wails/v2/pkg/runtime\"\n\ntype App struct{}\n\nfunc NewApp() *App {\n\treturn &App{}\n}\n\nfunc (a *App) startup(ctx context.Context) {}\n\nfunc (a *App) Greet(name string) string {\n\twails.EventsEmit(a.ctx, \"x\"); wails.WindowShow(a.ctx)\n}\n\nfunc (a *App) Unused() {}\n",
         )?;
         scratch.write("app_test.go", "package main\n\nfunc (a *App) Test() {}\n")?;
+        scratch.write("frontend/package.json", "{}")?;
         scratch.write(
             "frontend/src/main.js",
             "import {Greet} from '../wailsjs/go/main/App';\nimport {\n  WindowMinimise as min,\n  EventsOn,\n  Size,\n} from '../wailsjs/runtime/runtime';\nwindow.runtime.WindowSetSize(1, 2);\n",
@@ -462,7 +467,9 @@ mod tests {
                 found.settings
             );
         }
-        ensure!(found.project.is_none(), "moving is not there yet");
+        let project = found.project.ok_or_else(|| fail("a project", "none"))?;
+        ensure!(!project.decorated, "the window has no title bar");
+        assert_eq!(project.manifest.window_width, 800);
         Ok(())
     }
 

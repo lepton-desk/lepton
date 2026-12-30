@@ -43,6 +43,7 @@ pub mod migrate_tauri_project;
 pub mod migrate_wails;
 pub mod migrate_wails_go;
 pub mod migrate_wails_names;
+pub mod migrate_wails_project;
 pub mod new;
 pub mod new_setup;
 pub mod new_view;
