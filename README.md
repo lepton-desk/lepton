@@ -93,7 +93,7 @@ More: [commands and events](https://lepton-desk.vercel.app/docs/commands/),
   merges its template files with your changes.
 - **Desktop features:** notifications and downloads; from 0.1.9 also a single running copy,
   links that open your app, your own title bar and native menus.
-- **Moving from Tauri or Wails.** `lepton migrate` reports what the move takes. With `--into`
+- **Moving from Tauri® or Wails.** `lepton migrate` reports what the move takes. With `--into`
   it also makes the new project: the page copied, an empty Zig function for every command.
   *beta.3*
 - **Icons.** `lepton icon` draws every size a package needs from one image. *beta.3*
@@ -123,6 +123,12 @@ Details: [packaging](https://lepton-desk.vercel.app/docs/packaging/),
 [`CONTRIBUTING.md`](CONTRIBUTING.md) shows how to build Lepton from source and where things
 are. Every change is in [`CHANGELOG.md`](CHANGELOG.md). Bugs and questions go to
 [Issues](https://github.com/lepton-desk/lepton/issues); the output of `lepton info` helps.
+
+## Name and logo
+
+The licenses below cover the code, not the name. [`TRADEMARK.md`](TRADEMARK.md) says how you may
+use **Lepton™** and its logo; "built with Lepton" is always fine. TAURI is a trademark of The
+Tauri Programme within the Commons Conservancy; other names belong to their owners.
 
 ## License
 

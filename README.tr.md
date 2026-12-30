@@ -95,7 +95,7 @@ Devamı: [komutlar ve olaylar](https://lepton-desk.vercel.app/tr/docs/commands/)
 - **Masaüstü özellikleri:** bildirimler ve indirmeler; 0.1.9'dan itibaren ayrıca uygulamanın
   tek kopya çalışması, uygulamanızı açan bağlantılar, kendi başlık çubuğunuz ve sistem
   menüleri.
-- **Tauri veya Wails'ten geçiş.** `lepton migrate` geçişin ne kadar iş olduğunu raporlar.
+- **Tauri® veya Wails'ten geçiş.** `lepton migrate` geçişin ne kadar iş olduğunu raporlar.
   `--into` ile yeni projeyi de kurar: sayfayı kopyalar, her komut için boş bir Zig fonksiyonu
   yazar. *beta.3*
 - **Simgeler.** `lepton icon`, paketlerin istediği bütün boyutları tek görselden çizer.
@@ -129,6 +129,13 @@ Lepton'u kaynaktan derlemek ve depoda neyin nerede olduğunu görmek için
 dosyasına bakın (ikisi de İngilizce). Hataları ve sorularınızı
 [Issues](https://github.com/lepton-desk/lepton/issues) sayfasına yazın; `lepton info` çıktısını
 eklemeniz işimizi kolaylaştırır.
+
+## Ad ve logo
+
+Aşağıdaki lisanslar kodu kapsar, adı kapsamaz. **Lepton™** adını ve logosunu nasıl
+kullanabileceğinizi [`TRADEMARK.tr.md`](TRADEMARK.tr.md) anlatır; "Lepton ile yapıldı" demek her
+zaman serbesttir. TAURI, The Tauri Programme within the Commons Conservancy'nin markasıdır;
+öteki adlar sahiplerine aittir.
 
 ## Lisans
 
