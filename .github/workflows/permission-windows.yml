@@ -1,0 +1,88 @@
+# Temporary, on its own branch: only the permission step of `windows`, with every title the
+# page sets, with wasm.threads off and on.
+name: permission-windows
+on:
+  push:
+    branches: [ci/windows-prompt]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zig 0.16
+        run: |
+          Invoke-WebRequest -Uri "https://ziglang.org/download/0.16.0/zig-x86_64-windows-0.16.0.zip" -OutFile "$env:RUNNER_TEMP\zig.zip"
+          Expand-Archive "$env:RUNNER_TEMP\zig.zip" -DestinationPath "$env:RUNNER_TEMP"
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:RUNNER_TEMP\zig-x86_64-windows-0.16.0"
+      - name: CLI
+        run: cargo build --release --bin lepton
+      - name: App
+        run: |
+          npm install -g pnpm@10
+          pnpm --dir packages/api install --frozen-lockfile
+          pnpm --dir packages/api run build
+          $lepton = "$env:GITHUB_WORKSPACE\target\release\lepton.exe"
+          Set-Location $env:RUNNER_TEMP
+          & $lepton new wasm-app --template vanilla-ts --target webview --package-manager npm --owner ci --non-interactive
+          Set-Location wasm-app
+          $root = $env:GITHUB_WORKSPACE -replace '\\', '/'
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          foreach ($group in "dependencies", "devDependencies") {
+            if ($pkg.$group.'@lepton-desk/api') { $pkg.$group.'@lepton-desk/api' = "file:$root/packages/api" }
+            if ($pkg.$group.'@lepton-desk/cli') { $pkg.$group.'@lepton-desk/cli' = "file:$root/packages/cli" }
+          }
+          $pkg | ConvertTo-Json -Depth 20 | Set-Content package.json -Encoding utf8NoBOM
+          npm install --no-audit --no-fund
+          Copy-Item "$env:GITHUB_WORKSPACE\tools\ci\permission-page.ts" src/main.ts -Force
+          $config = Get-Content lepton.config.json -Raw | ConvertFrom-Json
+          $config.permissions = @($config.permissions) + @("permission.respond")
+          $config | Add-Member -NotePropertyName webPermissions -NotePropertyValue ([pscustomobject]@{ notifications = "ask"; geolocation = "ask" }) -Force
+          $config | ConvertTo-Json -Depth 20 | Set-Content lepton.config.json -Encoding utf8NoBOM
+      - name: Ask
+        run: |
+          $lepton = "$env:GITHUB_WORKSPACE\target\release\lepton.exe"
+          $report = "$env:RUNNER_TEMP\report"
+          New-Item -ItemType Directory -Force $report | Out-Null
+          Set-Location "$env:RUNNER_TEMP\wasm-app"
+          . "$env:GITHUB_WORKSPACE\tools\ci\windows\input.ps1"
+          foreach ($threads in $false, $true) {
+            $config = Get-Content lepton.config.json -Raw | ConvertFrom-Json
+            $config | Add-Member -NotePropertyName wasm -NotePropertyValue ([pscustomobject]@{ threads = $threads }) -Force
+            $config | ConvertTo-Json -Depth 20 | Set-Content lepton.config.json -Encoding utf8NoBOM
+            & $lepton build
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $exe = (Get-ChildItem src-lepton\zig-out\bin\*.exe | Select-Object -First 1).FullName
+            "## threads $threads"
+            $process = Start-Process $exe -PassThru
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $last = ""; $answered = $false; $shot = $false
+            while ($clock.Elapsed.TotalSeconds -lt 100 -and -not $last.StartsWith("PERM ")) {
+              Start-Sleep -Milliseconds 100
+              $title = "$(TitleOf (AppWindow $process.Id))"
+              if ($title -ne $last) { "{0,6:n1} s  {1}" -f $clock.Elapsed.TotalSeconds, $title; $last = $title }
+              $prompted = $title.StartsWith("PERM-WAIT prompt notifications")
+              if (-not $shot -and ($prompted -or $clock.Elapsed.TotalSeconds -gt 15)) {
+                $window = AppWindow $process.Id
+                Front $window
+                & "$env:GITHUB_WORKSPACE\tools\ci\windows\window-facts.ps1" -Id $process.Id -Handle $window -Shot "$report\threads-$threads.png" | Out-Null
+                $shot = $true
+              }
+              if ($prompted -and -not $answered) { Key 0x09; Key 0x0D; $answered = $true }
+            }
+            [void]$process.CloseMainWindow()
+            if (-not $process.WaitForExit(10000)) { Stop-Process -Id $process.Id -Force }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report
+          path: ${{ runner.temp }}/report
