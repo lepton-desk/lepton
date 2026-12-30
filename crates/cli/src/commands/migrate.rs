@@ -6,18 +6,20 @@
 //! would be found out half way through the move. The backend is never translated, only
 //! listed, since each command becomes a Zig function somebody has to write.
 //!
-//! Tauri first (`migrate_tauri.rs`), the closest in shape.
+//! Tauri (`migrate_tauri.rs`), the closest in shape, and Wails (`migrate_wails.rs`), which
+//! is only reported on so far.
 
 use std::path::{Path, PathBuf};
 
 use super::migrate_move::{self, LIST, Made, Project};
 use super::report::{Report, shown};
-use super::{CliError, Outcome, migrate_tauri};
+use super::{CliError, Outcome, migrate_tauri, migrate_wails};
 
 /// The frameworks a project can be read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Framework {
     Tauri,
+    Wails,
 }
 
 /// Flags for `lepton migrate`.
@@ -32,7 +34,7 @@ pub struct Flags {
     pub directory: Option<PathBuf>,
 
     /// Also make the Lepton project, in this new directory: the page copied, an empty Zig
-    /// function for every command, and what is left to do in MIGRATION.md.
+    /// function for every command, and what is left to do in MIGRATION.md. Tauri only.
     #[arg(long, value_name = "NEW DIR")]
     pub into: Option<PathBuf>,
 }
@@ -94,9 +96,17 @@ impl Flags {
         let here = std::env::current_dir().map_err(|error| {
             CliError::Invalid(format!("could not read the working directory: {error}"))
         })?;
+        if self.into.is_some() && self.framework == Framework::Wails {
+            return Err(CliError::Invalid(
+                "--into does not move a Wails project yet; without it, the report says what \
+                 moving takes"
+                    .to_owned(),
+            ));
+        }
         let root = self.directory.map_or(here.clone(), |path| here.join(path));
         let survey = match self.framework {
             Framework::Tauri => migrate_tauri::survey(&root)?,
+            Framework::Wails => migrate_wails::survey(&root)?,
         };
         let report = Report::new();
         report.header("migrate");
@@ -117,7 +127,7 @@ impl Flags {
         for problem in &survey.unread {
             report.warn("not read", problem);
         }
-        println!("\n  {}", closing(&root));
+        println!("\n  {}", closing(&root, self.framework));
         Ok(())
     }
 }
@@ -163,15 +173,19 @@ fn moved(report: &Report, into: &Path, survey: &Survey, made: &Made) -> Outcome 
     Ok(())
 }
 
-fn closing(root: &Path) -> String {
+fn closing(root: &Path, framework: Framework) -> String {
     let place = if std::env::current_dir().is_ok_and(|here| here == root) {
         "this project".to_owned()
     } else {
         shown(root)
     };
+    let next = match framework {
+        Framework::Tauri => "\n  --into <NEW DIR> makes the Lepton project there.",
+        Framework::Wails => "",
+    };
     format!(
         "Nothing was written: {place} is as it was. Calls are found by reading the text, so \
-         one made up at run time is not listed.\n  --into <NEW DIR> makes the Lepton project there."
+         one made up at run time is not listed.{next}"
     )
 }
 

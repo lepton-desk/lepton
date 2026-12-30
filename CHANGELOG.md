@@ -28,6 +28,10 @@ both are listed here, though the Linux beta.2 core already answers them.
   is only read: the page copied as it is, `package.json` with the page's own `dev` and `build`,
   the icon, an empty Zig function for every command (`greet` becomes `app.greet`), and what is
   left to do in `MIGRATION.md`.
+- `lepton migrate wails [DIR]` (`commands/migrate_wails*.rs`): the same report for a Wails 2 or
+  3 project. What the page and the Go code call of Wails' runtime, every Go method bound to the
+  page, the tray, menus, shortcuts and services, by the work each leaves. It only reports:
+  `--into` is refused for Wails.
 - `permissionPrompt()` in `@lepton-desk/api/permission`: a ready-made dialog for `"ask"`,
   drawn by the page (`src/prompt.ts`), one at a time, gone when the minute is up.
 - `PermissionRequest.origin`: which site asks. WebView2 only; WebKit 2.54 does not tell.

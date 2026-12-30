@@ -30,24 +30,39 @@ pub struct Import {
     pub line: usize,
 }
 
-/// What a source imports from `@tauri-apps/*`, types left out.
-pub fn imports(text: &str) -> Vec<Import> {
-    const SCOPE: &str = "@tauri-apps/";
+/// One `import … from "path"`, or `import("path")`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Clause {
+    pub path: String,
+    pub names: Vec<Name>,
+    pub line: usize,
+}
+
+/// A name an import brings.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Name {
+    pub imported: String,
+    /// What the source calls it: `b` of `a as b`, `fs.a` for a member of `* as fs`.
+    pub local: String,
+    /// Has a capital and is neither made nor read: where functions have none, a type.
+    pub maybe_type: bool,
+}
+
+/// The imports whose path has `part` in it, types left out.
+pub fn clauses(text: &str, part: &str) -> Vec<Clause> {
     let mut out = Vec::new();
-    for (at, _) in text.match_indices(SCOPE) {
-        let before = &text[..at];
-        let Some(quote) = before
-            .chars()
-            .next_back()
-            .filter(|c| matches!(c, '"' | '\'' | '`'))
+    for (at, _) in text.match_indices(part) {
+        let Some(start) = text[..at]
+            .rfind(['"', '\'', '`', '\n'])
+            .filter(|start| !text[*start..].starts_with('\n'))
         else {
             continue;
         };
-        let rest = &text[at + SCOPE.len()..];
-        let Some(module) = rest.find(quote).map(|end| rest[..end].to_owned()) else {
+        let quote = &text[start..=start];
+        let Some(path) = text[start + 1..].split(quote).next() else {
             continue;
         };
-        let before = before[..at - 1].trim_end();
+        let before = text[..start].trim_end();
         let line = before.matches('\n').count() + 1;
         let names = if let Some(clause) = before.strip_suffix("from") {
             // The statement's own keyword: the last one before `from`.
@@ -55,14 +70,78 @@ pub fn imports(text: &str) -> Vec<Import> {
                 continue;
             };
             named(clause[start + "import".len()..].trim(), text)
-        } else if before
+        } else if let Some(head) = before
             .strip_suffix('(')
-            .is_some_and(|head| head.trim_end().ends_with("import"))
+            .and_then(|head| head.trim_end().strip_suffix("import"))
+            .filter(|head| !head.trim_end().ends_with("typeof"))
         {
-            vec!["import()".to_owned()]
+            awaited(head, text)
         } else {
             continue;
         };
+        out.push(Clause {
+            path: path.to_owned(),
+            names,
+            line,
+        });
+    }
+    out
+}
+
+/// What is used of `const x = await import(…)`, or the names of `const { a } = …`;
+/// `import()` when that is not seen.
+fn awaited(head: &str, text: &str) -> Vec<Name> {
+    let used = head
+        .trim_end()
+        .strip_suffix("await")
+        .and_then(|head| head.trim_end().strip_suffix('='))
+        .map(|head| {
+            let head = head.trim_end();
+            if head.ends_with('}') {
+                let list = head.rfind('{').map_or("", |start| &head[start..]);
+                return named(&list.replace(':', " as "), text);
+            }
+            let alias = head.rsplit(|c| !is_word(c)).next();
+            used_of(text, alias.unwrap_or_default())
+        })
+        .unwrap_or_default();
+    if used.is_empty() {
+        let name = "import()".to_owned();
+        vec![Name {
+            imported: name.clone(),
+            local: name,
+            maybe_type: false,
+        }]
+    } else {
+        used
+    }
+}
+
+/// The members of a module imported as `alias`.
+fn used_of(text: &str, alias: &str) -> Vec<Name> {
+    members(text, alias)
+        .into_iter()
+        .map(|name| Name {
+            local: format!("{alias}.{name}"),
+            imported: name,
+            maybe_type: false,
+        })
+        .collect()
+}
+
+/// What a source imports from `@tauri-apps/*`, types left out.
+pub fn imports(text: &str) -> Vec<Import> {
+    const SCOPE: &str = "@tauri-apps/";
+    let mut out = Vec::new();
+    for Clause { path, names, line } in clauses(text, SCOPE) {
+        let Some(module) = path.strip_prefix(SCOPE).map(str::to_owned) else {
+            continue;
+        };
+        let names: Vec<String> = names
+            .into_iter()
+            .filter(|name| !name.maybe_type)
+            .map(|name| name.imported)
+            .collect();
         if module == "api" {
             // Tauri 1 gives its modules, and `invoke`, from the package's own name.
             out.extend(names.into_iter().map(|name| match name.as_str() {
@@ -89,7 +168,7 @@ pub fn imports(text: &str) -> Vec<Import> {
 }
 
 /// The names of `{ a, b as c, type D }`, or what is used of `* as fs`.
-fn named(clause: &str, text: &str) -> Vec<String> {
+fn named(clause: &str, text: &str) -> Vec<Name> {
     if clause.starts_with("type ") || clause.starts_with("type{") {
         return Vec::new();
     }
@@ -97,7 +176,7 @@ fn named(clause: &str, text: &str) -> Vec<String> {
         .strip_prefix('*')
         .and_then(|rest| rest.trim_start().strip_prefix("as "))
     {
-        return members(text, alias.trim());
+        return used_of(text, alias.trim());
     }
     let Some((_, list)) = clause.split_once('{') else {
         return Vec::new();
@@ -111,27 +190,35 @@ fn named(clause: &str, text: &str) -> Vec<String> {
             let imported = words.next()?;
             let local = words.nth(1).unwrap_or(imported);
             // A capital is a class or an enum when it is made or read, else a type.
-            let is_type = imported.starts_with(char::is_uppercase)
+            let maybe_type = imported.starts_with(char::is_uppercase)
                 && !text.contains(&format!("new {local}"))
                 && members(text, local).is_empty();
-            (!is_type).then(|| imported.to_owned())
+            Some(Name {
+                imported: imported.to_owned(),
+                local: local.to_owned(),
+                maybe_type,
+            })
         })
         .collect()
 }
 
-fn is_word(c: char) -> bool {
+pub fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '$'
 }
 
 /// Every `x` of `alias.x` in `text`.
-fn members(text: &str, alias: &str) -> Vec<String> {
+pub fn members(text: &str, alias: &str) -> Vec<String> {
+    if alias.is_empty() {
+        return Vec::new();
+    }
     let found: BTreeSet<String> = text
         .match_indices(&format!("{alias}."))
         .filter(|(at, _)| {
             !text[..*at]
                 .chars()
                 .next_back()
-                .is_some_and(|c| is_word(c) || c == '.')
+                // `/`: `runtime.js` at the end of a path.
+                .is_some_and(|c| is_word(c) || matches!(c, '.' | '/'))
         })
         .map(|(at, found)| {
             text[at + found.len()..]
@@ -267,7 +354,7 @@ pub fn sources(
 
 #[cfg(test)]
 mod tests {
-    use super::{commands, imports, quotes};
+    use super::{clauses, commands, imports, quotes};
     use lepton_orchestrator::testing::Failure;
     use lepton_orchestrator::{assert_eq, ensure};
 
@@ -292,6 +379,31 @@ mod tests {
                 ("plugin-dialog", vec!["open", "save"], 6),
                 ("plugin-os", vec!["import()"], 7),
                 ("api/core", vec!["Channel"], 8),
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn an_import_at_run_time_is_read() -> Result<(), Failure> {
+        let found = clauses(
+            "const { Quit, On: on } = await import('w/runtime.js');\nconst runtime = await import('w/runtime.js');\nruntime.Hide();\nlet x: typeof import('w/runtime.js');\n",
+            "w/runtime",
+        );
+        let read: Vec<Vec<(&str, &str)>> = found
+            .iter()
+            .map(|clause| {
+                let names = clause.names.iter();
+                names
+                    .map(|name| (name.imported.as_str(), name.local.as_str()))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                vec![("Quit", "Quit"), ("On", "on")],
+                vec![("Hide", "runtime.Hide")]
             ]
         );
         Ok(())
