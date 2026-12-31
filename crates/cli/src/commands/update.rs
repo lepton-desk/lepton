@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use lepton_template_injector::dev_headers::{self, DevHeaders};
 use lepton_template_injector::update::{
-    Decision, Part, Values, decide, react_tsconfig, schema_url,
+    Decision, Part, Values, angular_tsconfig, decide, react_tsconfig, schema_url,
 };
 
 use lepton_orchestrator::Step;
@@ -175,14 +175,14 @@ fn vendor_decision(vendor: &Path) -> Result<Vendor, CliError> {
 }
 
 /// Whether the project's package.json depends on React.
-fn uses_react(root: &Path) -> bool {
+fn uses(root: &Path, package: &str) -> bool {
     std::fs::read_to_string(root.join("package.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .is_some_and(|json| {
             ["dependencies", "devDependencies"].iter().any(|section| {
                 json.get(section)
-                    .and_then(|deps| deps.get("react"))
+                    .and_then(|deps| deps.get(package))
                     .is_some()
             })
         })
@@ -339,7 +339,18 @@ impl Flags {
         let tsconfig_path = root.join("tsconfig.json");
         let tsconfig = std::fs::read_to_string(&tsconfig_path)
             .ok()
-            .and_then(|text| react_tsconfig(&text, uses_react(root)));
+            .and_then(|text| {
+                react_tsconfig(&text, uses(root, "react"))
+                    .map(|fixed| (fixed, "\"jsx\": \"react-jsx\" added (tsc failed without it)"))
+                    .or_else(|| {
+                        angular_tsconfig(&text, uses(root, "@angular/core")).map(|fixed| {
+                            (
+                                fixed,
+                                "rewriteRelativeImportExtensions replaces allowImportingTsExtensions (Angular 22.3 refuses it)",
+                            )
+                        })
+                    })
+            });
         let config_path = root.join("lepton.config.json");
         let config_text = std::fs::read_to_string(&config_path).ok();
         let moved = config_text.as_deref().and_then(schema_url);
@@ -386,11 +397,8 @@ impl Flags {
             ),
         }
 
-        if tsconfig.is_some() {
-            report.fact(
-                "tsconfig.json",
-                "\"jsx\": \"react-jsx\" added (tsc failed without it)",
-            );
+        if let Some((_, what)) = &tsconfig {
+            report.fact("tsconfig.json", what);
         }
         if moved.is_some() {
             report.fact(
@@ -476,7 +484,7 @@ impl Flags {
                 Decision::Current | Decision::Conflict { .. } => {}
             }
         }
-        if let Some(text) = &tsconfig {
+        if let Some((text, _)) = &tsconfig {
             write(&tsconfig_path, text)?;
         }
         if let Some(text) = &config {

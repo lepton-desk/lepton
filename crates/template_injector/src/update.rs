@@ -122,6 +122,18 @@ pub fn react_tsconfig(existing: &str, react: bool) -> Option<String> {
     ))
 }
 
+/// The `tsconfig.json` an Angular project should have, when its own stops the build.
+///
+/// Angular's builder emits, and since 22.3 it reports TypeScript's refusal of
+/// `allowImportingTsExtensions` in a project that does (TS5096), so every project made by
+/// 0.1.9-beta.1 or beta.2 stops building once Angular is updated (measured: 22.2.3 builds
+/// with either option, 22.3.2 with the new one only). `None` when nothing is to change.
+pub fn angular_tsconfig(existing: &str, angular: bool) -> Option<String> {
+    let old = "\"allowImportingTsExtensions\": true";
+    (angular && existing.contains(old))
+        .then(|| existing.replacen(old, "\"rewriteRelativeImportExtensions\": true", 1))
+}
+
 /// `lepton.config.json` with `$schema` moved off the address projects up to 0.1.8 were
 /// given, which never resolved; `None` when the file does not use it.
 pub fn schema_url(existing: &str) -> Option<String> {
@@ -385,6 +397,20 @@ mod tests {
             fixed,
             "{\n  \"compilerOptions\": {\n    \"jsx\": \"react-jsx\",\n    \"strict\": true\n  }\n}\n"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn an_angular_project_builds_with_angular_22_3() -> Result<(), Failure> {
+        use super::angular_tsconfig;
+        let today = include_str!("../templates/angular-ts/tsconfig.json");
+        let old = today.replace(
+            "rewriteRelativeImportExtensions",
+            "allowImportingTsExtensions",
+        );
+        assert_eq!(angular_tsconfig(&old, true).as_deref(), Some(today));
+        assert_eq!(angular_tsconfig(today, true), None::<String>);
+        assert_eq!(angular_tsconfig(&old, false), None::<String>);
         Ok(())
     }
 
