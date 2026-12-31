@@ -21,6 +21,11 @@ both are listed here, though the Linux beta.2 core already answers them.
 - setup.exe closes the application when it is open (`setup/running.zig`, Windows' Restart
   Manager): the window asks first, `/S` still ends with 4 and `/S /CLOSE` closes it. It is
   asked to close as signing out asks, never ended by force.
+- One application is not installed twice on Windows. setup.exe finds it by the MSI's upgrade
+  code (`setup/msi.zig`), says so and replaces it, unless the installed one is newer; its
+  data stays. The other way round the MSI stops with the reason and changes nothing. Both
+  use one folder, so removing one of two would have broken the other. An MSI made by
+  0.1.9-beta.2 or earlier does not know setup.exe and still installs over it.
 - `lepton migrate tauri [DIR]` (`commands/migrate*.rs`): what moving a Tauri 1 or 2 project
   takes. The settings that carry over and the `lepton new` line to start with, then every
   `@tauri-apps` call, plugin and `#[tauri::command]` by the work it leaves, with its file and

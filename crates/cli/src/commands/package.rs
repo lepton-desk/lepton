@@ -393,6 +393,7 @@ pub fn write_target(
                 program: &executable,
                 icon: bundle.join(&icon).is_file().then_some(icon.as_str()),
                 schemes: &schemes,
+                upgrade: &super::installer::upgrade_code(&spec.app_id),
             }
             .text()?;
             let dir = super::setup::lay_out(spec, bundle, &name, &manifest)?;

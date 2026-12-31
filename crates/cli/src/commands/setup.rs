@@ -86,6 +86,8 @@ pub struct Manifest<'a> {
     /// `share/notes/icon.ico`, when the bundle has it.
     pub icon: Option<&'a str>,
     pub schemes: &'a [String],
+    /// The MSI's upgrade code: setup.exe finds the application installed by its `.msi` with it.
+    pub upgrade: &'a str,
 }
 
 impl Manifest<'_> {
@@ -128,6 +130,7 @@ impl Manifest<'_> {
         if let Some(icon) = self.icon {
             lines.push(format!("icon={icon}"));
         }
+        lines.push(format!("upgrade={}", self.upgrade));
         lines.extend(self.schemes.iter().map(|scheme| format!("scheme={scheme}")));
         let mut text = lines.join("\n");
         text.push('\n');
@@ -197,6 +200,7 @@ mod tests {
             program: "bin/notes.exe",
             icon: Some("share/notes/icon.ico"),
             schemes,
+            upgrade: "{UPGRADE}",
         }
     }
 
@@ -206,7 +210,7 @@ mod tests {
         let text = assert_ok!(manifest("Notes", &schemes).text(), "manifest");
         assert_eq!(
             text,
-            "identifier=dev.example.notes\nproduct=Notes\nversion=1.2.0-beta.3\npublisher=Example\nprogram=bin/notes.exe\nicon=share/notes/icon.ico\nscheme=notes\nscheme=notes-dev\n"
+            "identifier=dev.example.notes\nproduct=Notes\nversion=1.2.0-beta.3\npublisher=Example\nprogram=bin/notes.exe\nicon=share/notes/icon.ico\nupgrade={UPGRADE}\nscheme=notes\nscheme=notes-dev\n"
         );
         for bad in ["No:tes", "Notes.", " Notes", "", "a/b"] {
             ensure!(

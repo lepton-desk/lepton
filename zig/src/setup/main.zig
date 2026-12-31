@@ -7,7 +7,8 @@
 //! what `.lepton-setup` beside it names.
 //!
 //! `/S` does either without a window; `/CLOSE` with it closes the program when it runs,
-//! which `/S` alone leaves running. Exit codes: 0 done, 1 failed, 2 a newer version is
+//! which `/S` alone leaves running. The same application installed by its `.msi` is replaced
+//! (`msi.zig`), unless that one is newer. Exit codes: 0 done, 1 failed, 2 a newer version is
 //! installed, 3 the folder holds something this setup did not install, 4 the program is
 //! running, 5 this file is damaged, 6 cancelled.
 

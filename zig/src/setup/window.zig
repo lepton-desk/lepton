@@ -72,11 +72,11 @@ pub fn runInstall(plan: *const install.Plan, lang: text.Language) u8 {
         } else |_| {}
     };
     phase = switch (plan.state) {
-        .fresh, .upgrade, .same => .ready,
+        .fresh, .upgrade, .same, .msi => .ready,
         .newer, .foreign => .refused,
     };
     outcome = switch (plan.state) {
-        .fresh, .upgrade, .same => null,
+        .fresh, .upgrade, .same, .msi => null,
         .newer => error.Newer,
         .foreign => error.Foreign,
     };
@@ -241,6 +241,7 @@ fn show() void {
             .same => .same,
             .newer => .newer,
             .foreign => .foreign,
+            .msi => .replace_msi,
         },
         .running => .running,
         .refused => if (job.?.state == .newer) .newer else .foreign,
@@ -259,7 +260,7 @@ fn show() void {
     const first: ?text.Id = switch (phase) {
         .ready => if (mode == .uninstall) .remove else switch (job.?.state) {
             .fresh => .install,
-            .upgrade => .update,
+            .upgrade, .msi => .update,
             .same => .reinstall,
             .newer, .foreign => null,
         },

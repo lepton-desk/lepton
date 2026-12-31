@@ -169,6 +169,42 @@ pub(super) fn tables(db: &mut Database, icon: bool) {
             s("Description", 255).localizable().cat("Formatted"),
         ],
     );
+    // Whether setup.exe installed this application: a value of its entry in Settings → Apps.
+    db.table(
+        "AppSearch",
+        vec![
+            id("Property").key(),
+            id("Signature_")
+                .key()
+                .refers("Signature;RegLocator;IniLocator;DrLocator;CompLocator", 1),
+        ],
+    );
+    // Empty, but AppSearch fails without the table (measured), and the install with it.
+    let limit = |name| i4(name).nullable().range(0, 2_147_483_647);
+    db.table(
+        "Signature",
+        vec![
+            id("Signature").key(),
+            s("FileName", 255).cat("Text"),
+            s("MinVersion", 20).nullable().cat("Text"),
+            s("MaxVersion", 20).nullable().cat("Text"),
+            limit("MinSize"),
+            limit("MaxSize"),
+            limit("MinDate"),
+            limit("MaxDate"),
+            s("Languages", 255).nullable().cat("Language"),
+        ],
+    );
+    db.table(
+        "RegLocator",
+        vec![
+            id("Signature_").key(),
+            i2("Root").range(0, 3),
+            s("Key", 255).cat("RegPath"),
+            s("Name", 255).nullable().cat("Formatted"),
+            i2("Type").nullable().range(0, 18),
+        ],
+    );
     db.table(
         "CustomAction",
         vec![
@@ -201,8 +237,9 @@ pub(super) fn tables(db: &mut Database, icon: bool) {
 const ICON: &str = "product.ico";
 
 /// The standard actions, in the numbers the Windows Installer SDK's sequence tables use.
-const EXECUTE: [(&str, i32); 25] = [
+const EXECUTE: [(&str, i32); 26] = [
     ("FindRelatedProducts", 25),
+    ("AppSearch", 50),
     ("LaunchConditions", 100),
     ("CostInitialize", 800),
     ("FileCost", 900),
@@ -229,8 +266,9 @@ const EXECUTE: [(&str, i32); 25] = [
     ("PublishProduct", 6400),
     ("InstallFinalize", 6600),
 ];
-const UI: [(&str, i32); 7] = [
+const UI: [(&str, i32); 8] = [
     ("FindRelatedProducts", 25),
+    ("AppSearch", 50),
     ("LaunchConditions", 100),
     ("CostInitialize", 800),
     ("FileCost", 900),
@@ -261,7 +299,7 @@ pub(super) fn rows(
         // The upgrade rows' properties, kept when the install runs elevated.
         (
             "SecureCustomProperties",
-            String::from("NEWERFOUND;UPGRADEFOUND"),
+            String::from("NEWERFOUND;SETUPFOUND;UPGRADEFOUND"),
         ),
     ];
     let mut properties: Vec<(&str, String)> = properties.to_vec();
@@ -519,9 +557,36 @@ pub(super) fn rows(
     )?;
     db.rows(
         "LaunchCondition",
+        vec![
+            vec![
+                text("NOT NEWERFOUND"),
+                text("A newer version of [ProductName] is already installed."),
+            ],
+            // Both install into one folder. `Installed`: removing this product is never refused.
+            vec![
+                text("Installed OR NOT SETUPFOUND"),
+                text(
+                    "[ProductName] was installed by its setup.exe. Update it with the new setup.exe, or uninstall it in Settings > Apps first.",
+                ),
+            ],
+        ],
+    )?;
+    db.rows(
+        "AppSearch",
+        vec![vec![text("SETUPFOUND"), text("setup_entry")]],
+    )?;
+    db.rows(
+        "RegLocator",
         vec![vec![
-            text("NOT NEWERFOUND"),
-            text("A newer version of [ProductName] is already installed."),
+            text("setup_entry"),
+            // HKEY_CURRENT_USER; a raw value (2) of the 64-bit view (16).
+            Cell::Int(1),
+            text(&format!(
+                "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}",
+                spec.identifier
+            )),
+            text("LeptonSetup"),
+            Cell::Int(2 | 16),
         ]],
     )?;
     // Type 51 sets a property: the folder Settings → Apps shows as the location.

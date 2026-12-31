@@ -21,7 +21,7 @@ fn fail() Error {
     };
 }
 
-fn failed(status: c.LONG) Error {
+pub fn failed(status: c.LONG) Error {
     last_error = @intCast(status);
     return error.Windows;
 }
