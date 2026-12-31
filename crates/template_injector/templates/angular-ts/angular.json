@@ -19,6 +19,7 @@
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
             "styles": ["src/lepton-sdk.css"],
+            "assets": [{ "glob": "**/*", "input": "public" }],
             "outputPath": { "base": "dist", "browser": "" }
           },
           "configurations": {

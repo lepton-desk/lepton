@@ -133,11 +133,18 @@ impl Flags {
         super::window_shape::shape_window(&mut steps, root)?;
         super::plugins::pass_to_core(&mut steps, root)?;
         // Built before the dev server starts: it serves a linked package from its `dist/`.
-        let rebuilds = if native {
+        let mut rebuilds = if native {
             Vec::new()
         } else {
             super::linked::rebuild_steps(root, super::linked::program(&chain))
         };
+        // The page's WebAssembly module too: the server serves it from `public/`.
+        let page_module = if native {
+            None
+        } else {
+            super::page_module::step(root, "zig", super::page_module::Mode::Debug)?
+        };
+        rebuilds.extend(page_module.clone());
         // Held so the servers can be stopped when the loop ends; dropping a `Child`
         // without killing it leaves a listener holding the port, and the next `dev`
         // then fails on a port nothing has closed.
@@ -176,6 +183,9 @@ impl Flags {
         // A SIGTERM to `lepton` must end the server and the application with it.
         lepton_orchestrator::supervise::install();
 
+        if page_module.is_some() {
+            super::page_module::prepare(root)?;
+        }
         let report = super::report::Report::new();
         for step in &rebuilds {
             super::launch::clear_installed_frontend(step)?;
@@ -269,6 +279,12 @@ impl Flags {
         let _linked_watcher = (!native).then(|| {
             super::linked::Watcher::start(root.to_path_buf(), super::linked::program(&chain))
         });
+        let _page_watcher = match (page_module, super::page_module::source(root)?) {
+            (Some(step), Some(source)) => {
+                Some(super::page_module::Watcher::start(root, step, &source))
+            }
+            _ => None,
+        };
         // On a termination signal `launch` leaves the exit to the handler, which prints
         // the receipt.
         let outcome = super::launch::launch(NAME, &super::build::artifact_dir(root), &binary);

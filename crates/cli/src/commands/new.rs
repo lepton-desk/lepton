@@ -50,6 +50,12 @@ pub struct Flags {
     #[arg(long, value_name = "LIST")]
     pub plugins: Option<String>,
 
+    /// Adds a WebAssembly module for the page, written in Zig: `src-wasm/main.zig`,
+    /// compiled by `lepton build` and `lepton dev`. With any template, for
+    /// `--target webview`.
+    #[arg(long)]
+    pub wasm: bool,
+
     /// The package manager the project will use: `npm`, `pnpm`, `yarn` or `bun`. Omitted:
     /// the one that started this command (`npm create`, `pnpm create`, …), else pnpm when
     /// installed, else npm.
@@ -143,6 +149,12 @@ impl Flags {
             }
             None => wizard(&self, paint)?,
         };
+        // Before anything is written: a native project has no page to load it.
+        if self.wasm && resolved.target == RenderMode::Native {
+            return Err(CliError::Invalid(
+                "--wasm is for a page: use it with --target webview".to_owned(),
+            ));
+        }
         if self.template.is_some() {
             super::new_view::answered_by_flags(
                 paint,
@@ -151,6 +163,11 @@ impl Flags {
                 &resolved.plugins,
                 &resolved.identifier,
             );
+        }
+
+        if self.wasm {
+            let source = lepton_template_injector::wasm_module::SOURCE;
+            println!("{}", paint.answered("WASM", &format!("Zig · {source}")));
         }
 
         let manager = super::new_setup::choose_manager(self.package_manager.as_deref(), &chain)?;
@@ -197,6 +214,14 @@ impl Flags {
             Err(error) => return Err(staging.discard(CliError::from(error))),
         };
 
+        if manifest.wasm
+            && let Err(error) = lepton_template_injector::wasm_module::ignore_output(&root)
+        {
+            return Err(staging.discard(CliError::Invalid(format!(
+                "could not write .gitignore: {error}"
+            ))));
+        }
+
         // The one step whose failure is not cleaned up: `commit` removes the staging
         // directory itself, because by the time it fails there is nothing left to tidy.
         staging.commit(&root)?;
@@ -242,6 +267,7 @@ impl Flags {
             RenderMode::Webview => RenderPath::Webview,
         };
         manifest.plugins = resolved.plugins.clone();
+        manifest.wasm = self.wasm;
         manifest.window_width = self.width;
         manifest.window_height = self.height;
 

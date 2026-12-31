@@ -4,7 +4,7 @@ import lepton from "./lepton.config.json" with { type: "json" };
 
 // `wasm.threads` in lepton.config.json: under `lepton dev` the page is cross-origin
 // isolated, as the core makes it in a built app, so WebAssembly threads work in both.
-const settings: { identifier: string; wasm?: { threads?: boolean } } = lepton;
+const settings: { identifier: string; wasm?: { threads?: boolean; source?: string } } = lepton;
 const isolation = [
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
   { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },

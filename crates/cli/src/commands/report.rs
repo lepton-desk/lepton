@@ -38,6 +38,7 @@ pub fn label(step: &Step) -> &'static str {
         (_, Some("build")) if zig && step.args.get(1).map(String::as_str) == Some("commands") => {
             "types"
         }
+        (_, Some("build-exe")) if zig => super::page_module::TOOL,
         _ if zig => "core",
         (_, Some("--dir")) => "package",
         (_, Some("install")) => "install",
@@ -262,6 +263,10 @@ mod tests {
             "core"
         );
         assert_eq!(label(&step("/opt/zig0.16/zig", &["build"])), "core");
+        assert_eq!(
+            label(&step("zig", &["build-exe", "src-wasm/main.zig"])),
+            "wasm"
+        );
         assert_eq!(label(&step("zig-0.16", &["build", "commands"])), "types");
         assert_eq!(label(&step("pnpm", &["run", "build"])), "frontend");
         assert_eq!(

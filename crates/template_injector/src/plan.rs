@@ -246,6 +246,7 @@ pub fn plan(manifest: &Manifest) -> Result<Plan, InjectionError> {
     }
     files.extend(extra_injections(manifest));
     files.extend(crate::frame_pages::injections(manifest));
+    files.extend(crate::wasm_module::injections(manifest));
     Ok(Plan { files })
 }
 
@@ -484,7 +485,11 @@ fn extra_injections(manifest: &Manifest) -> Vec<Injection> {
 
     let mut out = vec![Injection {
         path: format!("src/measures.{extension}"),
-        contents: measures.to_owned(),
+        contents: if manifest.wasm {
+            crate::wasm_module::measures(measures, manifest.language)
+        } else {
+            measures.to_owned()
+        },
         mode: Mode::Write,
     }];
 

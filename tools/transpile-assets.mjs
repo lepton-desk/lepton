@@ -53,6 +53,7 @@ const SOURCES = [
   { from: "lepton.ts", to: "lepton.js" },
   { from: "measures.ts", to: "measures.js" },
   { from: "main.ts", to: "main.js" },
+  { from: join("wasm", "wasm.ts"), to: join("wasm", "wasm.js") },
   { from: join("react", "App.tsx"), to: join("react", "App.jsx") },
   { from: join("react", "main.tsx"), to: join("react", "main.jsx") },
   { from: join("solid", "App.tsx"), to: join("solid", "App.jsx") },

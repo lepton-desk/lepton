@@ -62,12 +62,24 @@ async function threads(): Promise<string> {
   }
 }
 
+/** The app's own module (`lepton new --wasm`), called: 250, or why it could not be. */
+async function pageModule(): Promise<string> {
+  try {
+    const { instance } = await WebAssembly.instantiateStreaming(fetch("/page.wasm"));
+    const call = instance.exports.ringUsedPermille as (free: number, capacity: number) => number;
+    return `module=${call(48, 64)}`;
+  } catch (error) {
+    return `module=${error instanceof Error ? error.name : "error"}`;
+  }
+}
+
 const absent = await missing();
 const result = [
   "WASM",
   `isolated=${String(globalThis.crossOriginIsolated)}`,
   `sab=${typeof SharedArrayBuffer}`,
   await threads(),
+  await pageModule(),
   `missing=${absent.length === 0 ? "none" : absent.join(",")}`,
 ].join(" ");
 console.log(result);

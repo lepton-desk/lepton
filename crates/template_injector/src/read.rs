@@ -55,6 +55,10 @@ pub fn parse_config(text: &str) -> Result<Manifest, ManifestError> {
         sdk_scope: optional_string(&root, "sdkScope")?
             .unwrap_or_else(|| String::from(crate::manifest::SDK_SCOPE)),
         plugins: Vec::new(),
+        wasm: root
+            .get("wasm")
+            .and_then(|wasm| wasm.get("source"))
+            .is_some(),
     };
 
     // Validated after parsing, so the same rules apply to a file that was hand-edited

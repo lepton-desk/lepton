@@ -21,6 +21,13 @@ both are listed here, though the Linux beta.2 core already answers them.
 - setup.exe closes the application when it is open (`setup/running.zig`, Windows' Restart
   Manager): the window asks first, `/S` still ends with 4 and `/S /CLOSE` closes it. It is
   asked to close as signing out asks, never ended by force.
+- `lepton new --wasm` (any template, `--target webview`): a WebAssembly module for the page,
+  in Zig. `src-wasm/main.zig` becomes `public/page.wasm` in `lepton build` and `lepton dev`,
+  which compiles it again as it changes (`commands/page_module.rs`); `src/wasm.ts` loads it
+  and one row of the starting screen is computed by it. An option, not 19 more templates:
+  all of them serve `public/` at the page's root (measured in Vite, Next.js, Astro and
+  Angular), so the module needs no bundler plugin. The setting is `wasm.source`; a module
+  made by another tool needs none, its `.wasm` goes into `public/`.
 - One application is not installed twice on Windows. setup.exe finds it by the MSI's upgrade
   code (`setup/msi.zig`), says so and replaces it, unless the installed one is newer; its
   data stays. The other way round the MSI stops with the reason and changes nothing. Both
@@ -210,6 +217,10 @@ both are listed here, though the Linux beta.2 core already answers them.
 
 ### Fixed
 
+- An Angular project builds with Angular 22.3, which refuses `allowImportingTsExtensions`
+  (TS5096); every new `angular-ts` project failed since its release. The template sets
+  `rewriteRelativeImportExtensions`, `lepton update` changes an existing `tsconfig.json`, and
+  the `templates` workflow now builds each template's page too. 22.2.3 builds with both.
 - Windows: a page could start before the transport was in WebView2, and then every call failed
   with "not running inside a Lepton window". `AddScriptToExecuteOnDocumentCreated` is
   asynchronous and the page was navigated to without waiting for it (4 of 5 starts of a small

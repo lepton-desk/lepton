@@ -201,6 +201,9 @@ pub struct Manifest {
     /// `permissions`, `fs` gets `$APPDATA` as its scope, and each package becomes a
     /// dependency.
     pub plugins: Vec<&'static str>,
+
+    /// `lepton new --wasm`: the page gets a WebAssembly module (`wasm_module.rs`).
+    pub wasm: bool,
 }
 
 impl Manifest {
@@ -224,6 +227,7 @@ impl Manifest {
             sdk_scope: SDK_SCOPE.to_owned(),
             language: Language::default(),
             plugins: Vec::new(),
+            wasm: false,
         }
     }
 }
@@ -339,7 +343,11 @@ pub fn render_manifest(manifest: &Manifest) -> String {
     }
     let fs = manifest.plugins.contains(&"fs");
     let frontend = manifest.target.frontend();
-    let comma = if fs || frontend.is_some() { "," } else { "" };
+    let comma = if fs || frontend.is_some() || manifest.wasm {
+        ","
+    } else {
+        ""
+    };
     // On one line while it fits the project's `biome.json` line width, one name per line
     // after that: Biome formats an array this way, and a project made with plugins failed
     // `biome check` before its first build on a 140-character line (measured 2026-10-17).
@@ -356,14 +364,19 @@ pub fn render_manifest(manifest: &Manifest) -> String {
         // developer's decision, written here by name.
         let _ = writeln!(out, "  \"plugins\": {{");
         let _ = writeln!(out, "    \"fs\": {{ \"scope\": [\"$APPDATA\"] }}");
-        let _ = writeln!(out, "  }}{}", if frontend.is_some() { "," } else { "" });
+        let more = frontend.is_some() || manifest.wasm;
+        let _ = writeln!(out, "  }}{}", if more { "," } else { "" });
     }
     if let Some((dist, dev_args)) = frontend {
         let args: Vec<String> = dev_args.iter().map(|arg| json_string(arg)).collect();
         let _ = writeln!(out, "  \"frontend\": {{");
         let _ = writeln!(out, "    \"dist\": {},", json_string(dist));
         let _ = writeln!(out, "    \"devArgs\": [{}]", args.join(", "));
-        let _ = writeln!(out, "  }}");
+        let _ = writeln!(out, "  }}{}", if manifest.wasm { "," } else { "" });
+    }
+    if manifest.wasm {
+        let source = json_string(crate::wasm_module::SOURCE);
+        let _ = writeln!(out, "  \"wasm\": {{ \"source\": {source} }}");
     }
     let _ = writeln!(out, "}}");
 

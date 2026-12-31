@@ -167,6 +167,16 @@ impl Flags {
         // first, so the bundle sees the package as it is (`linked.rs`).
         if !native {
             super::linked::rebuild_first(&mut steps, root, &chain);
+            // Before the bundler copies `public/`.
+            let zig = chain.zig.path.as_deref().unwrap_or("zig");
+            if let Some(step) =
+                super::page_module::step(root, zig, super::page_module::Mode::Release)?
+            {
+                steps.insert(0, step);
+                if !self.dry_run {
+                    super::page_module::prepare(root)?;
+                }
+            }
         }
 
         if self.dry_run {

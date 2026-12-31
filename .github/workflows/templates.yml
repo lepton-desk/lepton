@@ -1,7 +1,7 @@
 # Every template `lepton new` writes, as written: each of the 19 is scaffolded with its
 # dependencies installed and must pass `biome check` with the Biome it pins
-# (`BIOME_VERSION`, crates/template_injector/src/assets.rs). And the JavaScript forms of
-# the injected sources must still be what TypeScript 7 makes of their TypeScript
+# (`BIOME_VERSION`, crates/template_injector/src/assets.rs), and its page must build.
+# And the JavaScript forms of the injected sources must still be what TypeScript 7 makes of their TypeScript
 # (`tools/transpile-assets.mjs --check`), and tools/ passes `biome check`.
 name: templates
 
@@ -106,9 +106,16 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           chmod +x cli/lepton
-          ./cli/lepton new app --template "${{ matrix.template }}" --target webview --package-manager npm --owner ci --install --non-interactive
+          ./cli/lepton new app --template "${{ matrix.template }}" --target webview --wasm --package-manager npm --owner ci --install --non-interactive
       - name: biome check
         working-directory: ${{ runner.temp }}/app
         run: |
           ./node_modules/.bin/biome --version
           ./node_modules/.bin/biome check .
+      # With the versions npm gives today: Angular 22.3 refused the template's tsconfig.
+      - name: Build the page
+        working-directory: ${{ runner.temp }}/app
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          ASTRO_TELEMETRY_DISABLED: "1"
+        run: npm run build

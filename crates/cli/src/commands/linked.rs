@@ -202,7 +202,7 @@ fn needs_build(package: &Path) -> bool {
     }
 }
 
-fn newest(dir: &Path) -> Option<SystemTime> {
+pub(super) fn newest(dir: &Path) -> Option<SystemTime> {
     times(dir).into_iter().max()
 }
 
