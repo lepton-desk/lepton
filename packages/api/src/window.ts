@@ -4,14 +4,14 @@
  * Every function is an `invoke` of a built-in command, so each must be listed under
  * `permissions` in `lepton.config.json` (`window.close`, `window.minimize`,
  * `window.maximize`, `window.unmaximize`, `window.state`, `window.title`,
- * `window.start_drag`, `window.menu`). Listening to events needs no permission.
+ * `window.start_drag`, `window.menu`, `window.taskbar`). Listening to events needs no permission.
  *
  * @module
  */
 
 import { invoke } from "./core.ts";
 import { listen, type UnlistenFn } from "./event.ts";
-import { decodeState, encodeMenu } from "./payloads.ts";
+import { decodeState, encodeMenu, encodeTaskbar } from "./payloads.ts";
 
 /**
  * The window's name now, as the system's title bar shows it: the page's `document.title`,
@@ -191,4 +191,34 @@ export async function popupMenu(items: readonly MenuItem[]): Promise<number | nu
   const reply = await invoke("window.menu", encodeMenu(items));
   const id = new DataView(reply.buffer, reply.byteOffset).getUint16(0, true);
   return id === 0 ? null : id;
+}
+
+/** What the application's taskbar button shows; what is left out is not shown. */
+export interface TaskbarState {
+  /** How many things wait for the user, such as unread messages. 0 shows none. */
+  readonly count?: number | undefined;
+  /** How far a job is, from 0 to 1; `"busy"` while its length is not known. */
+  readonly progress?: number | "busy" | undefined;
+}
+
+/**
+ * Shows a count, a progress or both on the application's taskbar button:
+ *
+ * ```ts
+ * await setTaskbar({ count: unread });               // a number on the button
+ * await setTaskbar({ count: unread, progress: 0.4 }); // and a job's progress
+ * await setTaskbar({});                               // neither
+ * ```
+ *
+ * Every call says the whole state, so what it leaves out is cleared. The core draws the
+ * number (`99+` past 99 on Windows); the page needs no picture. Needs `window.taskbar`
+ * under `permissions`.
+ *
+ * On Linux it reaches docks that listen to `com.canonical.Unity.LauncherEntry`, for an
+ * installed application; others ignore it, which the call cannot tell, and `"busy"` shows
+ * no progress there. Rejects with reason `failed` under Servo. Never the only place a
+ * number is shown: the page should show it too.
+ */
+export async function setTaskbar(state: TaskbarState): Promise<void> {
+  await invoke("window.taskbar", encodeTaskbar(state));
 }

@@ -378,7 +378,7 @@ pub const View = struct {
         @import("permissions.zig").watch(self.web_view, &self.bridge);
         // The window the page's `window.*` commands act on, and the two changes it is
         // told about as events. `self` is the pointer GLib keeps, as in `watchClose`.
-        self.bridge.window = .{ .context = self, .act = &windowAct, .state = &windowState, .permission = &@import("permissions.zig").answer };
+        self.bridge.window = .{ .context = self, .act = &windowAct, .state = &windowState, .permission = &@import("permissions.zig").answer, .taskbar = &windowTaskbar };
         _ = e_signal_connect(@ptrCast(self.view), "toplevel-state-changed", @ptrCast(&onToplevelState), self, null, 0);
         _ = e_signal_connect(@ptrCast(self.view), "resized", @ptrCast(&onResized), self, null, 0);
         // Every input event passes here before WebKit's: a press marks the user acting.
@@ -399,6 +399,11 @@ pub const View = struct {
             .maximize => e_toplevel_maximize(toplevel),
             .unmaximize => e_toplevel_unmaximize(toplevel),
         } != 0;
+    }
+
+    fn windowTaskbar(_: ?*anyopaque, state: @import("taskbar.zig").State) bool {
+        const identifier = std.mem.span(@import("permissions.zig").application().identifier);
+        return @import("../../platform/linux/portal.zig").showTaskbar(identifier, state);
     }
 
     fn windowState(data: ?*anyopaque) ?u32 {

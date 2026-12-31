@@ -14,6 +14,7 @@ const std = @import("std");
 const wire = @import("../../ipc/wire.zig");
 const registry_mod = @import("registry.zig");
 pub const Registry = registry_mod.Registry;
+const taskbar_mod = @import("taskbar.zig");
 
 // The page's address for this is `transport.zig`'s, under the run's key (`secret.zig`).
 
@@ -56,6 +57,9 @@ pub const Command = enum(u32) {
     /// `window.title` while the page has none — what the system's title bar shows. Kept
     /// by the bridge (`Bridge.showTitle`), whatever the engine.
     window_title = 12,
+    /// What the application's taskbar button shows: a count and a progress, set together
+    /// (`taskbar.zig`). `failed` where nothing draws it.
+    window_taskbar = 13,
     _,
 
     /// The name the page uses: `<group>.<name>`.
@@ -73,13 +77,14 @@ pub const Command = enum(u32) {
             .window_start_drag => "window.start_drag",
             .window_menu => "window.menu",
             .window_title => "window.title",
+            .window_taskbar => "window.taskbar",
             _ => @compileError("a command without a public name cannot reach the page"),
         };
     }
 };
 
 /// The named commands, for code generated from them.
-pub const commands = [_]Command{ .ping, .protocol, .window_close, .window_minimize, .window_maximize, .window_unmaximize, .window_state, .permission_respond, .app_args, .window_start_drag, .window_menu, .window_title };
+pub const commands = [_]Command{ .ping, .protocol, .window_close, .window_minimize, .window_maximize, .window_unmaximize, .window_state, .permission_respond, .app_args, .window_start_drag, .window_menu, .window_title, .window_taskbar };
 
 /// What the window commands ask the platform to do.
 pub const WindowAction = enum { minimize, maximize, unmaximize };
@@ -106,6 +111,9 @@ pub const Window = struct {
     /// Shows `menu` (checked by `menu.zig`) and finishes `later` with the chosen id;
     /// false when it cannot be shown. Unset where there is no native menu.
     menu: ?*const fn (context: ?*anyopaque, menu: []const u8, later: Later) bool = null,
+    /// Shows a count and a progress on the taskbar button (`window.taskbar`); unset where
+    /// there is none to draw on.
+    taskbar: ?*const fn (context: ?*anyopaque, state: taskbar_mod.State) bool = null,
     /// The window's name now (`window.title`), set by the bridge for each request.
     title: []const u8 = "",
 
@@ -263,6 +271,11 @@ pub fn handle(frame: []const u8, registry: *const Registry, window: Window, effe
             effects.later = null;
             effects.deferred = true;
             break :blk out[0..0];
+        },
+        .window_taskbar => blk: {
+            const wanted = taskbar_mod.State.parse(argument) orelse break :blk reply(out, sequence, .malformed, &.{});
+            const show = window.taskbar orelse break :blk reply(out, sequence, .failed, &.{});
+            break :blk windowReply(out, sequence, show(window.context, wanted));
         },
         .window_title => reply(out, sequence, .ok, window.title) catch reply(out, sequence, .too_large, &.{}),
         _ => reply(out, sequence, .unknown_command, &.{}),
@@ -624,6 +637,7 @@ test "window.menu holds the request until the menu answers; without a platform m
 
 test {
     _ = @import("menu.zig");
+    _ = taskbar_mod;
 }
 
 test "window.title answers the name the bridge keeps" {
@@ -633,4 +647,28 @@ test "window.title answers the name the bridge keeps" {
     const named = try decodeReply(try handle(try request(&in, 1, @intFromEnum(Command.window_title), ""), &everything, .{ .title = "Belge 1 — Notes" }, &effects, &out));
     try std.testing.expectEqual(@as(u32, 0), named.reply.status);
     try std.testing.expectEqualStrings("Belge 1 — Notes", named.result);
+}
+
+test "window.taskbar hands the platform the whole state; without a taskbar it fails" {
+    const granted = (comptime registry_mod.checked(NoState, &.{}, registry_mod.permissionList("window.taskbar"))).unbound;
+    const Shown = struct {
+        var last: ?taskbar_mod.State = null;
+        fn show(_: ?*anyopaque, state: taskbar_mod.State) bool {
+            last = state;
+            return true;
+        }
+    };
+    var in: [256]u8 = undefined;
+    var out: [256]u8 = undefined;
+    var effects: Effects = .{};
+    const id = @intFromEnum(Command.window_taskbar);
+    const platform: Window = .{ .taskbar = &Shown.show };
+    const wanted = [_]u8{ 3, 0, 0, 0, 0xFE, 0xFF };
+    const shown = try decodeReply(try handle(try request(&in, 1, id, &wanted), &granted, platform, &effects, &out));
+    try std.testing.expectEqual(@intFromEnum(Status.ok), shown.reply.status);
+    try std.testing.expectEqual(taskbar_mod.State{ .count = 3, .progress = taskbar_mod.busy }, Shown.last.?);
+    const short = try decodeReply(try handle(try request(&in, 2, id, wanted[0..4]), &granted, platform, &effects, &out));
+    try std.testing.expectEqual(@intFromEnum(Status.malformed), short.reply.status);
+    const nowhere = try decodeReply(try handle(try request(&in, 3, id, &wanted), &granted, .{}, &effects, &out));
+    try std.testing.expectEqual(@intFromEnum(Status.failed), nowhere.reply.status);
 }

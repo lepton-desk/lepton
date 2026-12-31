@@ -9,7 +9,7 @@
 import type { DownloadEvent } from "./download.ts";
 import type { LeptonEvent } from "./event.ts";
 import type { PermissionKind, PermissionRequest } from "./permission.ts";
-import type { MenuItem, WindowState } from "./window.ts";
+import type { MenuItem, TaskbarState, WindowState } from "./window.ts";
 import { wireLayout } from "./wire.ts";
 
 /** Turns state bits into a `WindowState`, with the bit values the core supplies. */
@@ -54,6 +54,23 @@ export function encodeMenu(items: readonly MenuItem[]): Uint8Array {
     );
   }
   return Uint8Array.from(parts);
+}
+
+/** The state as the core reads it (`zig/src/render/webview/taskbar.zig`). */
+export function encodeTaskbar({ count = 0, progress }: TaskbarState): Uint8Array {
+  if (!Number.isInteger(count) || count < 0 || count > 0xffffffff) {
+    throw new RangeError("a taskbar count is a whole number, 0 or more");
+  }
+  let thousandths = 0xffff;
+  if (progress === "busy") thousandths = 0xfffe;
+  else if (progress !== undefined) {
+    if (!(progress >= 0 && progress <= 1)) throw new RangeError("a taskbar progress is 0 to 1");
+    thousandths = Math.round(progress * 1000);
+  }
+  const view = new DataView(new ArrayBuffer(6));
+  view.setUint32(0, count, true);
+  view.setUint16(4, thousandths, true);
+  return new Uint8Array(view.buffer);
 }
 
 const kinds = {

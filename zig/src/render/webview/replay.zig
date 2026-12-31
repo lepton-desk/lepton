@@ -44,7 +44,7 @@ fn keptBecause(request: record.Record) ?[]const u8 {
     if (request.flags.deferred) return "answered later; the recorded answer stands";
     const command = record.commandOf(request.frame) orelse return null;
     return switch (@as(invoke.Command, @enumFromInt(command))) {
-        .window_close, .window_minimize, .window_maximize, .window_unmaximize, .window_state => "needs the window",
+        .window_close, .window_minimize, .window_maximize, .window_unmaximize, .window_state, .window_taskbar => "needs the window",
         .permission_respond => "answers a live permission request",
         else => null,
     };

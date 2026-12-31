@@ -35,6 +35,12 @@ both are listed here, though the Linux beta.2 core already answers them.
   the page loads `@lepton-desk/api` and the chosen plugins through an import map, without a
   bundler. `lepton dev` waits for Trunk's first compile, and a machine without Trunk or
   Rust's WebAssembly target is told what to install (`commands/trunk.rs`).
+- `window.taskbar` and `setTaskbar({ count, progress })` (`@lepton-desk/api/window`): a count
+  and a progress on the application's taskbar button, the whole state in one call
+  (`webview/taskbar.zig`). On Windows the core draws the number as an overlay icon at the
+  window's scale (`window/windows/taskbar.zig`, `ITaskbarList3`) and shows it again when
+  Explorer restarts; on Linux WPE it is the `com.canonical.Unity.LauncherEntry` signal
+  (`portal.zig`). `failed` under Servo, whose build does not link GIO.
 - One application is not installed twice on Windows. setup.exe finds it by the MSI's upgrade
   code (`setup/msi.zig`), says so and replaces it, unless the installed one is newer; its
   data stays. The other way round the MSI stops with the reason and changes nothing. Both

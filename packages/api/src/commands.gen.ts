@@ -15,6 +15,7 @@ export interface BuiltinCommands {
   "window.start_drag": true;
   "window.menu": true;
   "window.title": true;
+  "window.taskbar": true;
 }
 
 /** The events the core itself emits. */

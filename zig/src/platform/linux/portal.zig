@@ -19,6 +19,7 @@
 const std = @import("std");
 const build_options = @import("build_options");
 const invoke = @import("../../render/webview/invoke.zig");
+const taskbar = @import("../../render/webview/taskbar.zig");
 
 pub const available = build_options.have_wpe and build_options.wpe_platform_abi and !build_options.native_render;
 
@@ -77,6 +78,9 @@ const g = struct {
     const strv = @extern(*const fn (?*GVariant, ?*usize) callconv(.c) ?[*]?[*:0]const u8, .{ .name = "g_variant_get_strv" });
     const unref = @extern(*const fn (?*GVariant) callconv(.c) void, .{ .name = "g_variant_unref" });
     const new_int32 = @extern(*const fn (i32) callconv(.c) ?*GVariant, .{ .name = "g_variant_new_int32" });
+    const new_int64 = @extern(*const fn (i64) callconv(.c) ?*GVariant, .{ .name = "g_variant_new_int64" });
+    const new_double = @extern(*const fn (f64) callconv(.c) ?*GVariant, .{ .name = "g_variant_new_double" });
+    const emit_signal = @extern(*const fn (?*anyopaque, ?[*:0]const u8, [*:0]const u8, [*:0]const u8, [*:0]const u8, ?*GVariant, ?*?*anyopaque) callconv(.c) c_int, .{ .name = "g_dbus_connection_emit_signal" });
     const filename_from_uri = @extern(*const fn ([*:0]const u8, ?*?[*:0]u8, ?*?*anyopaque) callconv(.c) ?[*:0]u8, .{ .name = "g_filename_from_uri" });
     const free = @extern(*const fn (?*anyopaque) callconv(.c) void, .{ .name = "g_free" });
     const error_free = @extern(*const fn (?*anyopaque) callconv(.c) void, .{ .name = "g_error_free" });
@@ -157,6 +161,15 @@ fn start(options: Options, later: invoke.Later) error{Unavailable}!void {
 /// Closes every dialog still open. The portal does not do it when the application goes
 /// away — measured on COSMIC: a dialog outlived its killed application and stayed on
 /// screen with nobody to answer — so the view calls this as it closes.
+/// The session bus, connected on first use and kept.
+fn session() ?*anyopaque {
+    if (connection) |bus| return bus;
+    var failure: ?*anyopaque = null;
+    connection = g.bus_get_sync(bus_session, null, &failure);
+    if (failure) |owned| g.error_free(owned);
+    return connection;
+}
+
 /// Opens `uri` in the desktop's handler for it (the browser, the mail client) through
 /// the `OpenURI` portal. Not `g_app_info_launch_default_for_uri`: that starts the browser
 /// as this process's child with this process's stdout and stderr, and a browser that
@@ -165,15 +178,7 @@ fn start(options: Options, later: invoke.Later) error{Unavailable}!void {
 /// its channel read as held. The portal starts it outside this process.
 pub fn openUri(uri: [*:0]const u8) bool {
     if (comptime !available) return false;
-    const bus = connection orelse blk: {
-        var failure: ?*anyopaque = null;
-        const opened = g.bus_get_sync(bus_session, null, &failure) orelse {
-            if (failure) |owned| g.error_free(owned);
-            return false;
-        };
-        connection = opened;
-        break :blk opened;
-    };
+    const bus = session() orelse return false;
     const no_options = [_]?*GVariant{};
     const arguments = [_]?*GVariant{
         g.new_string(""),
@@ -197,15 +202,7 @@ fn openUriDone(source: ?*anyopaque, result: ?*anyopaque, _: ?*anyopaque) callcon
 /// the application's own name and icon.
 pub fn notify(app_name: [*:0]const u8, desktop_entry: [*:0]const u8, summary: [*:0]const u8, body: [*:0]const u8) bool {
     if (comptime !available) return false;
-    const bus = connection orelse blk: {
-        var failure: ?*anyopaque = null;
-        const opened = g.bus_get_sync(bus_session, null, &failure) orelse {
-            if (failure) |owned| g.error_free(owned);
-            return false;
-        };
-        connection = opened;
-        break :blk opened;
-    };
+    const bus = session() orelse return false;
     const no_actions = [_]?*GVariant{};
     const hints = [_]?*GVariant{g.new_dict_entry(g.new_string("desktop-entry"), g.new_variant(g.new_string(desktop_entry)))};
     const arguments = [_]?*GVariant{
@@ -220,6 +217,32 @@ pub fn notify(app_name: [*:0]const u8, desktop_entry: [*:0]const u8, summary: [*
     };
     g.call(bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", g.new_tuple(&arguments, arguments.len), null, 0, -1, null, &openUriDone, null);
     return true;
+}
+
+/// Shows `state` on the application's entry in the dock (`window.taskbar`): the
+/// `com.canonical.Unity.LauncherEntry` signal, which docks that draw a count or a progress
+/// listen to. The entry is found by its desktop file, so an application that was not
+/// installed has none. A signal has no answer: true means it was sent, not that this
+/// desktop draws it. It knows no progress of unknown length, so `busy` shows none.
+pub fn showTaskbar(desktop_entry: []const u8, state: taskbar.State) bool {
+    if (comptime !available) return false;
+    if (desktop_entry.len == 0) return false;
+    const bus = session() orelse return false;
+    var uri: [300]u8 = undefined;
+    const application = std.fmt.bufPrintSentinel(&uri, "application://{s}.desktop", .{desktop_entry}, 0) catch return false;
+    const known = state.progress <= taskbar.whole;
+    const part: f64 = if (known) @as(f64, @floatFromInt(state.progress)) / taskbar.whole else 0;
+    const properties = [_]?*GVariant{
+        entry("count", g.new_int64(state.count)),
+        entry("count-visible", g.new_boolean(@intFromBool(state.count != 0))),
+        entry("progress", g.new_double(part)),
+        entry("progress-visible", g.new_boolean(@intFromBool(known))),
+    };
+    const arguments = [_]?*GVariant{ g.new_string(application), g.new_array("{sv}", &properties, properties.len) };
+    var failure: ?*anyopaque = null;
+    const sent = g.emit_signal(bus, null, "/com/canonical/unity/launcherentry/1", "com.canonical.Unity.LauncherEntry", "Update", g.new_tuple(&arguments, arguments.len), &failure);
+    if (failure) |owned| g.error_free(owned);
+    return sent != 0;
 }
 
 pub fn closeAll() void {
@@ -417,4 +440,5 @@ test "the dialog path is compiled in this build" {
     _ = &onResponse;
     _ = &onCalled;
     _ = &closeAll;
+    _ = &showTaskbar;
 }

@@ -8,6 +8,7 @@ test {
     _ = @import("platform/grants.zig");
     _ = @import("render/webview/webview2/request.zig");
     _ = @import("window/windows/window.zig");
+    _ = @import("window/windows/taskbar.zig");
     _ = @import("window/windows/native_window.zig");
     _ = @import("window/window.zig");
     _ = @import("window/title.zig");
@@ -17,6 +18,7 @@ test {
     _ = @import("render/webview/webview2/notifications.zig");
     _ = @import("render/webview/webview2/permissions.zig");
     _ = @import("render/webview/menu.zig");
+    _ = @import("render/webview/taskbar.zig");
     _ = @import("render/webview/context_menu.zig");
     _ = @import("render/webview/wasm_threads.zig");
     _ = @import("render/webview/webview2/context_menu.zig");

@@ -27,6 +27,8 @@ const c = wv.c;
 const W = wv.W;
 const runtime = @import("runtime.zig");
 const window = @import("../../../window/windows/window.zig");
+const taskbar = @import("../../../window/windows/taskbar.zig");
+const taskbar_state_mod = @import("../taskbar.zig");
 const names = @import("../../../window/title.zig");
 const request = @import("request.zig");
 const bridge_mod = @import("../bridge.zig");
@@ -228,6 +230,9 @@ pub const View = struct {
     /// The ring's size the transport was injected for; 0 before `injectTransport`.
     transport_len: usize = 0,
     last_state: u32 = 0,
+    /// What the taskbar button shows, kept for when Windows makes the button (again).
+    taskbar_state: taskbar_state_mod.State = .{},
+    taskbar_ready: bool = false,
 
     /// No title bar: the page draws its own (`setDecorations(false)`).
     frameless: bool = false,
@@ -325,6 +330,7 @@ pub const View = struct {
             .state_changed = &onStateChanged,
             .close_requested = &onCloseRequested,
             .moved = &onMoved,
+            .taskbar_ready = &onTaskbarReady,
         };
         window.attach(self.window, &self.owner);
         // The title bar takes the page's `theme-color` and `color-scheme` (`chrome.zig`).
@@ -392,7 +398,7 @@ pub const View = struct {
         downloads.watch(self.webview, &self.bridge, &self.downloads_starting);
         console.watch(self.webview, &self.console_messages, &self.console_enabled);
         notifications.watch(self.webview, &self.notifications_received);
-        self.bridge.window = .{ .context = self, .act = &windowAct, .state = &windowState, .permission = &permissions.answer, .start_drag = &windowDrag, .menu = &windowMenu };
+        self.bridge.window = .{ .context = self, .act = &windowAct, .state = &windowState, .permission = &permissions.answer, .start_drag = &windowDrag, .menu = &windowMenu, .taskbar = &windowTaskbar };
         self.last_state = self.stateBits();
     }
 
@@ -471,6 +477,28 @@ pub const View = struct {
     fn windowMenu(data: ?*anyopaque, menu: []const u8, later: invoke.Later) bool {
         const self: *View = @ptrCast(@alignCast(data orelse return false));
         return chrome_mod.showMenu(self.window, menu, later);
+    }
+
+    fn windowTaskbar(data: ?*anyopaque, state: taskbar_state_mod.State) bool {
+        const self: *View = @ptrCast(@alignCast(data orelse return false));
+        self.taskbar_state = state;
+        // Before the button exists there is nothing to draw on: `onTaskbarReady` does it.
+        return !self.taskbar_ready or self.drawTaskbar();
+    }
+
+    fn drawTaskbar(self: *View) bool {
+        const state = self.taskbar_state;
+        return taskbar.show(self.window, window.dpiOf(self.window), state.count, switch (state.progress) {
+            taskbar_state_mod.no_progress => .none,
+            taskbar_state_mod.busy => .busy,
+            else => .{ .part = state.progress },
+        });
+    }
+
+    fn onTaskbarReady(context: *anyopaque) void {
+        const self: *View = @ptrCast(@alignCast(context));
+        self.taskbar_ready = true;
+        if (!self.taskbar_state.isEmpty()) _ = self.drawTaskbar();
     }
 
     /// With `false` the window has no title bar and the page draws its own: it keeps the

@@ -227,7 +227,7 @@ pub fn configureCore(b: *std.Build, options: CoreOptions) Configured {
     const have_webview2 = want_webview and windows;
     if (have_webview2) {
         core.addIncludePath(b.path(b.pathJoin(&.{ options.root, "webview2" })));
-        for ([_][]const u8{ "ole32", "user32", "advapi32", "shlwapi", "shell32", "dwmapi" }) |library| {
+        for ([_][]const u8{ "ole32", "user32", "advapi32", "shlwapi", "shell32", "dwmapi", "gdi32" }) |library| {
             core.linkSystemLibrary(library, .{});
         }
     }

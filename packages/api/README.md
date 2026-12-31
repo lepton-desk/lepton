@@ -32,6 +32,7 @@ const protocol = await invoke("core.protocol"); // u32, little-endian
 | `window.state` | none | state bits, `u32` LE |
 | `window.start_drag` | none | none; the window follows the mouse (Windows, Servo; `failed` on Linux WPE for now) |
 | `window.menu` | menu items (`encodeMenu`) | chosen id, `u16` LE, 0 dismissed (Windows, Servo; `failed` on Linux WPE for now) |
+| `window.taskbar` | count and progress (`encodeTaskbar`) | none (Windows, WPE; `failed` under Servo) |
 | `app.args` | none, or an `app.opened` number | arguments, each NUL-ended |
 
 Every command — built-in or the application's own — runs only if it is listed under

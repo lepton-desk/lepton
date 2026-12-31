@@ -9,6 +9,7 @@
 const std = @import("std");
 const names = @import("../title.zig");
 const win32 = @import("win32.zig");
+const taskbar = @import("taskbar.zig");
 const c = win32.c;
 const W = win32.W;
 
@@ -25,6 +26,9 @@ pub const Owner = struct {
     close_requested: *const fn (context: *anyopaque) void,
     /// The window moved: popups the engine draws (`<select>`, menus) follow it.
     moved: *const fn (context: *anyopaque) void,
+    /// The window's taskbar button was made — the first time, or anew after Explorer
+    /// restarted: what it showed has to be shown again (`taskbar.zig`).
+    taskbar_ready: ?*const fn (context: *anyopaque) void = null,
     /// No title bar: the page draws its own (`window.decorations: false`). The window
     /// keeps its resize borders, shadow, snap and taskbar button.
     frameless: bool = false,
@@ -40,6 +44,8 @@ extern "user32" fn LoadIconW(instance: c.HINSTANCE, id: usize) callconv(.winapi)
 /// build (`lepton run`, measured) — Release builds skip the check, so it never showed.
 extern "user32" fn LoadImageW(instance: c.HINSTANCE, id: usize, kind: c.UINT, width: c_int, height: c_int, flags: c.UINT) callconv(.winapi) c.HICON;
 var class_registered = false;
+/// Registered with the class; 0 until then, which no message equals here.
+var taskbar_message: c.UINT = 0;
 
 /// Per-monitor DPI awareness (v2), before the first window: without it Windows scales a
 /// 96-DPI bitmap of the page up on a high-DPI screen and the text is blurred. The call is
@@ -77,6 +83,7 @@ pub fn open(width: u32, height: u32) ?c.HWND {
         };
         if (c.RegisterClassExW(&class) == 0) return null;
         class_registered = true;
+        taskbar_message = taskbar.buttonCreatedMessage();
     }
     const window = c.CreateWindowExW(
         0,
@@ -284,7 +291,9 @@ fn procedure(window: c.HWND, message: c.UINT, wparam: c.WPARAM, lparam: c.LPARAM
             _ = c.SetWindowPos(window, null, suggested.left, suggested.top, suggested.right - suggested.left, suggested.bottom - suggested.top, c.SWP_NOZORDER | c.SWP_NOACTIVATE);
             return 0;
         },
-        else => {},
+        else => if (message == taskbar_message and message != c.WM_NULL) {
+            if (owner.taskbar_ready) |ready| ready(owner.context);
+        },
     }
     return c.DefWindowProcW(window, message, wparam, lparam);
 }
