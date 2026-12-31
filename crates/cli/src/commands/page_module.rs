@@ -110,14 +110,16 @@ pub fn prepare(root: &Path) -> Result<(), CliError> {
     })
 }
 
-fn require_rust(root: &Path) -> Result<(), CliError> {
+/// Rust, with the target a page is compiled for.
+pub fn require_rust(root: &Path) -> Result<(), CliError> {
     let output = std::process::Command::new(lepton_orchestrator::program::resolve("rustc"))
         .args(["--print", "target-libdir", "--target", RUST_TARGET])
         .current_dir(root)
         .output()
         .map_err(|_| {
             CliError::Invalid(
-                "the page's WebAssembly module is written in Rust, and no Rust was found: install it from https://rustup.rs".to_owned(),
+                "this page uses Rust, and no Rust was found: install it from https://rustup.rs"
+                    .to_owned(),
             )
         })?;
     let libraries = String::from_utf8_lossy(&output.stdout).trim().to_owned();

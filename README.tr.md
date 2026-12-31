@@ -43,7 +43,8 @@ WPE WebKit 2.54'ün bulunduğu Linux dağıtımları
 
 Şablonlar: vanilla, React, Vue, Svelte ve Solid; 0.1.9 ile birlikte Preact, Lit, Astro, Next.js
 ve Angular. Hepsinin TypeScript sürümü var. 0.1.9'dan itibaren Angular dışındakilerin
-JavaScript sürümü de var (0.1.8'de yalnızca vanilla ve React'in).
+JavaScript sürümü de var (0.1.8'de yalnızca vanilla ve React'in). 0.1.9 ile gelen `leptos-rs`
+Rust ile yazılmış bir sayfadır; ayrıca Rust ve [Trunk](https://github.com/trunk-rs/trunk) ister.
 
 ## Nasıl çalışır?
 

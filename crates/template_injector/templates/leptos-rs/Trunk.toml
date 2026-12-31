@@ -1,0 +1,3 @@
+[watch]
+# Not the whole project: src-lepton/ and node_modules/ are not the page's sources.
+watch = ["src", "index.html", "Cargo.toml"]

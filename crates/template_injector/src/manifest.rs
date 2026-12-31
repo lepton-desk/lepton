@@ -113,6 +113,7 @@ pub enum Target {
     Angular,
     Astro,
     Next,
+    Leptos,
 }
 
 impl Target {
@@ -128,6 +129,7 @@ impl Target {
             Self::Angular => "angular",
             Self::Astro => "astro",
             Self::Next => "next",
+            Self::Leptos => "leptos",
         }
     }
 
@@ -143,6 +145,7 @@ impl Target {
             "angular" => Some(Self::Angular),
             "astro" => Some(Self::Astro),
             "next" => Some(Self::Next),
+            "leptos" => Some(Self::Leptos),
             _ => None,
         }
     }
@@ -161,6 +164,8 @@ impl Target {
                 &["--port", "{port}", "--host", "{host}", "--ignore-lock"],
             )),
             Self::Next => Some(("out", &["--port", "{port}", "--hostname", "{host}"])),
+            // Trunk; a taken port ends it.
+            Self::Leptos => Some(("dist", &["--port", "{port}", "--address", "{host}"])),
             // `{isolation}`: COOP/COEP for `wasm.threads` (`frontend::ISOLATION`).
             Self::Angular => Some((
                 "dist",
@@ -683,6 +688,7 @@ mod tests {
             Target::Angular,
             Target::Astro,
             Target::Next,
+            Target::Leptos,
         ] {
             assert_eq!(Target::parse(target.as_str()), Some(target));
         }
@@ -697,6 +703,7 @@ mod tests {
             (Target::Next, "out", "--hostname"),
             (Target::Astro, "dist", "--ignore-lock"),
             (Target::Angular, "dist", "--host"),
+            (Target::Leptos, "dist", "--address"),
         ] {
             let mut manifest = Manifest::new("Notes");
             manifest.target = target;

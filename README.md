@@ -43,7 +43,8 @@ distributions that have WPE WebKit 2.54.
 
 Templates: vanilla, React, Vue, Svelte and Solid, and from 0.1.9 also Preact, Lit, Astro,
 Next.js and Angular. All come in TypeScript; from 0.1.9 all but Angular come in JavaScript
-too (in 0.1.8 only vanilla and React do).
+too (in 0.1.8 only vanilla and React do). From 0.1.9 `leptos-rs` is a page written in Rust,
+which also needs Rust and [Trunk](https://github.com/trunk-rs/trunk).
 
 ## How it works
 

@@ -1,0 +1,20 @@
+[package]
+name = "page"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+console_error_panic_hook = "0.1.7"
+leptos = { version = "0.8.23", features = ["csr"] }
+wasm-bindgen = "0.2.132"
+wasm-bindgen-futures = "0.4"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# On its own, also when the project lies inside another Cargo workspace.
+[workspace]

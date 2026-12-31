@@ -24,8 +24,9 @@ pub fn question(label: &str) -> String {
 /// The wizard's order: TypeScript first, then the frameworks by how often they start a
 /// desktop app, vanilla leading as in other app creators; anything new goes last.
 pub fn wizard_order(available: &[String]) -> Vec<String> {
-    const ORDER: [&str; 10] = [
+    const ORDER: [&str; 11] = [
         "vanilla", "react", "vue", "svelte", "solid", "preact", "lit", "angular", "next", "astro",
+        "leptos",
     ];
     let mut sorted = available.to_vec();
     sorted.sort_by_key(|name| {
@@ -53,11 +54,13 @@ pub fn template_label(template: &str) -> String {
         "angular" => "Angular",
         "astro" => "Astro",
         "next" => "Next.js",
+        "leptos" => "Leptos",
         other => other,
     };
     let language = match language {
         "ts" => "TypeScript",
         "js" => "JavaScript",
+        "rs" => "Rust",
         other => other,
     };
     format!("{framework} · {language}")
@@ -178,6 +181,12 @@ pub fn next_steps(
         paint.paint(crate::style::CYAN, &root.display().to_string())
     );
     println!("{}", paint.command(&format!("cd {}", root.display()), ""));
+    if manifest.target == lepton_template_injector::Target::Leptos {
+        println!(
+            "{}",
+            paint.command(super::trunk::INSTALL, "once per machine: builds the page")
+        );
+    }
     if !installed {
         println!(
             "{}",

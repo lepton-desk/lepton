@@ -1,4 +1,4 @@
-# Every template `lepton new` writes, as written: each of the 19 is scaffolded with its
+# Every template `lepton new` writes, as written: each of the 20 is scaffolded with its
 # dependencies installed and must pass `biome check` with the Biome it pins
 # (`BIOME_VERSION`, crates/template_injector/src/assets.rs), and its page must build.
 # And the JavaScript forms of the injected sources must still be what TypeScript 7 makes of their TypeScript
@@ -53,7 +53,7 @@ jobs:
         working-directory: tools
         run: ../packages/api/node_modules/.bin/biome check .
 
-  # The CLI once, for the 19 scaffolds.
+  # The CLI once, for the 20 scaffolds.
   cli:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -119,3 +119,47 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
           ASTRO_TELEMETRY_DISABLED: "1"
         run: npm run build
+
+  # The page written in Rust: Trunk instead of npm's tools, and no `--wasm`.
+  leptos:
+    needs: cli
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TRUNK: 0.22.3
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: lepton-cli
+          path: ${{ runner.temp }}/cli
+      - name: Rust's WebAssembly target and Trunk
+        working-directory: ${{ runner.temp }}
+        run: |
+          rustup target add wasm32-unknown-unknown
+          file=trunk-x86_64-unknown-linux-gnu.tar.gz
+          url="https://github.com/trunk-rs/trunk/releases/download/v$TRUNK/$file"
+          curl -fsSL -o "$file" "$url"
+          echo "$(curl -fsSL "$url.sha256" | cut -d' ' -f1)  $file" | sha256sum -c
+          mkdir trunk && tar -xzf "$file" -C trunk
+          echo "$RUNNER_TEMP/trunk" >> "$GITHUB_PATH"
+      - name: Scaffold leptos-rs
+        working-directory: ${{ runner.temp }}
+        run: |
+          chmod +x cli/lepton
+          ./cli/lepton new app --template leptos-rs --target webview --plugins fs --package-manager npm --owner ci --install --non-interactive
+      - name: biome check and rustfmt
+        working-directory: ${{ runner.temp }}/app
+        run: |
+          ./node_modules/.bin/biome check .
+          cargo fmt --check
+      - name: Build the page
+        working-directory: ${{ runner.temp }}/app
+        run: |
+          npm run build
+          ls dist dist/sdk
+          test -f dist/sdk/api/core.js
+          test -f dist/sdk/plugin-fs/index.js
+          ls dist/*.wasm

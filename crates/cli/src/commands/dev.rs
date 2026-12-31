@@ -161,6 +161,9 @@ impl Flags {
         if !native && !self.servo {
             super::engine::ensure()?;
         }
+        if !native {
+            super::trunk::require(root)?;
+        }
 
         // The server goes first and goes to the **background**. The core asks it for the
         // bundle the moment it starts, so it has to be listening before then — and it
@@ -237,9 +240,10 @@ impl Flags {
         // the server listens (`dev_ready.rs`).
         if !background_children.0.is_empty() {
             let address = std::net::SocketAddr::from(([127, 0, 0, 1], self.port));
-            let waited = super::dev_ready::wait_for(address, super::dev_ready::LIMIT, || {
-                background_children.ended()
-            })?;
+            let waited =
+                super::dev_ready::wait_for(address, super::trunk::listen_limit(root), || {
+                    background_children.ended()
+                })?;
             report.fact(
                 "dev server",
                 &format!(

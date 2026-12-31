@@ -166,6 +166,9 @@ impl Flags {
         // A linked `@lepton-desk/*` checkout whose `dist/` predates its `src/` is built
         // first, so the bundle sees the package as it is (`linked.rs`).
         if !native {
+            if !self.dry_run {
+                super::trunk::require(root)?;
+            }
             super::linked::rebuild_first(&mut steps, root, &chain);
             // Before the bundler copies `public/`.
             let zig = chain.zig.path.as_deref().unwrap_or("zig");

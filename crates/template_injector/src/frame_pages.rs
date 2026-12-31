@@ -1,8 +1,9 @@
-//! The files of a framework that brings its own pages and server: Astro, Next.js, Angular.
+//! The files of a framework that brings its own pages and server: Astro, Next.js, Angular,
+//! Leptos.
 //!
 //! A Vite template gets `index.html` and `src/main.*`; these frameworks have no such pair.
 //! Astro renders `src/pages/*.astro`, Next.js `app/`, Angular `src/index.html` with a
-//! bootstrapped component. Each still gets every Lepton file a Vite project gets —
+//! bootstrapped component, Leptos a Rust program Trunk compiles from `index.html`. Each still gets every Lepton file a Vite project gets —
 //! `lepton.ts`, `measures.ts`, the stylesheet, `src-lepton/` — and the same screen, in its
 //! own form (measured in a window, 2026-10-19: the table filled from the shared channel
 //! under `lepton run` and `lepton dev` for all three).
@@ -16,9 +17,9 @@ pub fn own_pages(target: Target) -> bool {
 }
 
 /// Whether the plain-DOM `src/main.*` entry is part of the project. Astro's page loads it;
-/// Next.js and Angular start from their own files.
+/// Next.js, Angular and Leptos start from their own files.
 pub fn uses_plain_entry(target: Target) -> bool {
-    !matches!(target, Target::Next | Target::Angular)
+    !matches!(target, Target::Next | Target::Angular | Target::Leptos)
 }
 
 /// The framework's own files for `manifest`, or nothing for a Vite template.
@@ -79,6 +80,25 @@ pub fn injections(manifest: &Manifest) -> Vec<Injection> {
                 crate::assets::ANGULAR_SCREEN.to_owned(),
             ),
         ],
+        Target::Leptos => vec![
+            (
+                String::from("Cargo.toml"),
+                crate::assets::LEPTOS_CARGO.to_owned(),
+            ),
+            (String::from("index.html"), leptos_index(manifest)),
+            (
+                String::from("src/main.rs"),
+                crate::assets::LEPTOS_ENTRY.to_owned(),
+            ),
+            (
+                String::from("src/app.rs"),
+                crate::assets::LEPTOS_SCREEN.to_owned(),
+            ),
+            (
+                String::from("src/lepton.rs"),
+                crate::assets::LEPTOS_BINDING.to_owned(),
+            ),
+        ],
         _ => Vec::new(),
     };
     files
@@ -89,6 +109,40 @@ pub fn injections(manifest: &Manifest) -> Vec<Injection> {
             mode: Mode::Write,
         })
         .collect()
+}
+
+/// Leptos's `index.html`: the SDK's modules and the chosen plugins', copied beside the page
+/// and named in an import map, since no bundler resolves them.
+fn leptos_index(manifest: &Manifest) -> String {
+    const MODULES: [&str; 6] = ["app", "core", "download", "event", "permission", "window"];
+    let mut imports: Vec<String> = MODULES
+        .iter()
+        .map(|name| format!("          \"@lepton-desk/api/{name}\": \"/sdk/api/{name}.js\""))
+        .collect();
+    let mut packages = vec!["api"];
+    for name in &manifest.plugins {
+        let Some(package) = crate::plugin_catalog::find(name)
+            .and_then(|plugin| plugin.package.strip_prefix("@lepton-desk/"))
+        else {
+            continue;
+        };
+        imports.push(format!(
+            "          \"@lepton-desk/{package}\": \"/sdk/{package}/index.js\""
+        ));
+        packages.push(package);
+    }
+    let copies: Vec<String> = packages
+        .iter()
+        .map(|package| {
+            format!(
+                "    <link data-trunk rel=\"copy-dir\" href=\"node_modules/@lepton-desk/{package}/dist\" data-target-path=\"sdk/{package}\" />"
+            )
+        })
+        .collect();
+    crate::assets::LEPTOS_INDEX
+        .replace("{imports}", &imports.join(",\n"))
+        .replace("{copies}", &copies.join("\n"))
+        .replace("{title}", &escape_html(&manifest.window_title))
 }
 
 fn escape_html(text: &str) -> String {
@@ -179,6 +233,56 @@ mod tests {
                 .iter()
                 .all(|file| file.contents.contains("bootstrapApplication")),
             "the Angular entry, not the plain one"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn leptos_finds_the_sdk_and_the_chosen_plugins_without_a_bundler() -> Result<(), Failure> {
+        let mut leptos = manifest(Target::Leptos, Language::JavaScript, "Notes & <beta>");
+        leptos.plugins = vec!["fs"];
+        let written = paths(&leptos)?;
+        for path in [
+            "Cargo.toml",
+            "src/main.rs",
+            "src/lepton.js",
+            "src/measures.js",
+        ] {
+            ensure!(
+                written.iter().any(|one| one == path),
+                "no {path}: {written:?}"
+            );
+        }
+        ensure!(
+            !written.iter().any(|path| path == "src/main.js"),
+            "{written:?}"
+        );
+
+        let page = super::leptos_index(&leptos);
+        assert_contains!(&page, "<title>Notes &amp; &lt;beta&gt;</title>");
+        assert_contains!(&page, "node_modules/@lepton-desk/plugin-fs/dist");
+        let map = page
+            .split_once("importmap\">")
+            .and_then(|(_, rest)| rest.split_once("</script>"))
+            .map(|(map, _)| map)
+            .unwrap_or_default();
+        let map: serde_json::Value = assert_ok!(serde_json::from_str(map), "an import map");
+        // Every module the SDK's package.json exports is named.
+        let package: serde_json::Value = assert_ok!(
+            serde_json::from_str(include_str!("../../../packages/api/package.json")),
+            "the SDK's package.json"
+        );
+        let exports = package["exports"].as_object().cloned().unwrap_or_default();
+        for name in exports.keys().filter(|name| !name.ends_with(".json")) {
+            let name = name.trim_start_matches("./");
+            ensure!(
+                map["imports"][format!("@lepton-desk/api/{name}")] == format!("/sdk/api/{name}.js"),
+                "{name} is missing: {map}"
+            );
+        }
+        ensure!(
+            map["imports"]["@lepton-desk/plugin-fs"] == "/sdk/plugin-fs/index.js",
+            "{map}"
         );
         Ok(())
     }

@@ -145,6 +145,12 @@ pub const NEXT_SCREEN: &str = include_str!("../assets/next/Screen.tsx");
 pub const JS_NEXT_LAYOUT: &str = include_str!("../assets/js/next/layout.jsx");
 pub const JS_NEXT_PAGE: &str = include_str!("../assets/js/next/page.jsx");
 pub const JS_NEXT_SCREEN: &str = include_str!("../assets/js/next/Screen.jsx");
+/// Not named `Cargo.toml` here: Cargo would take the directory for a package of its own.
+pub const LEPTOS_CARGO: &str = include_str!("../assets/leptos/Cargo.toml.in");
+pub const LEPTOS_INDEX: &str = include_str!("../assets/leptos/index.html");
+pub const LEPTOS_ENTRY: &str = include_str!("../assets/leptos/main.rs");
+pub const LEPTOS_SCREEN: &str = include_str!("../assets/leptos/app.rs");
+pub const LEPTOS_BINDING: &str = include_str!("../assets/leptos/lepton.rs");
 pub const ANGULAR_ENTRY: &str = include_str!("../assets/angular/main.ts");
 pub const ANGULAR_SCREEN: &str = include_str!("../assets/angular/app.ts");
 pub const ANGULAR_INDEX: &str = include_str!("../assets/angular/index.html");

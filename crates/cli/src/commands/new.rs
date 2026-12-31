@@ -155,6 +155,12 @@ impl Flags {
                 "--wasm is for a page: use it with --target webview".to_owned(),
             ));
         }
+        if self.wasm.is_some() && resolved.template.ends_with("-rs") {
+            return Err(CliError::Invalid(format!(
+                "--wasm is not needed with {}: its page is WebAssembly already",
+                resolved.template
+            )));
+        }
         if self.template.is_some() {
             super::new_view::answered_by_flags(
                 paint,
@@ -591,6 +597,7 @@ fn target_of(template: &str) -> Result<Target, CliError> {
         "angular" => Ok(Target::Angular),
         "astro" => Ok(Target::Astro),
         "next" => Ok(Target::Next),
+        "leptos" => Ok(Target::Leptos),
         other => Err(CliError::Invalid(format!(
             "`{template}` names a framework this build does not know: {other}"
         ))),
@@ -614,8 +621,10 @@ fn language_of(template: &str) -> Result<lepton_template_injector::Language, Cli
     match template.rsplit_once('-').map(|(_, tail)| tail) {
         Some("js") => Ok(lepton_template_injector::Language::JavaScript),
         Some("ts") => Ok(lepton_template_injector::Language::TypeScript),
+        // A Rust page reads the channel through the JavaScript binding.
+        Some("rs") => Ok(lepton_template_injector::Language::JavaScript),
         _ => Err(CliError::Invalid(format!(
-            "`{template}` does not end in a language: expected `-ts` or `-js`"
+            "`{template}` does not end in a language: expected `-ts`, `-js` or `-rs`"
         ))),
     }
 }

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <!-- Lepton's SDK, copied from node_modules, and where `src/lepton.rs` finds it: there
+         is no bundler here to resolve a package's name. A package you add needs both. -->
+    <script type="importmap">
+      {
+        "imports": {
+{imports}
+        }
+      }
+    </script>
+{copies}
+    <link data-trunk rel="css" href="src/lepton-sdk.css" />
+    <link data-trunk rel="rust" />
+  </head>
+  <body></body>
+</html>
