@@ -171,9 +171,11 @@ Say "     the app's data kept: $($data -join ', ')"
 function Msiexec([string]$what, [string]$log) {
   return (Start-Process msiexec -ArgumentList "$what `"$Msi`" /qn /l*v `"$(Join-Path $Out $log)`"" -Wait -PassThru).ExitCode
 }
-# Windows Installer's own entries for the app; setup.exe's key is the identifier.
+# The app's products as Windows Installer lists them. Not its keys under Uninstall: none was
+# found under this user's with the MSI installed (run 53049253295).
 function MsiEntries {
-  return @(Get-ChildItem (Split-Path $uninstallKey) | Where-Object { $_.PSChildName -like "{*}" } | Get-ItemProperty | Where-Object { $_.DisplayName -eq $product }).Count
+  $installer = New-Object -ComObject WindowsInstaller.Installer
+  return @($installer.ProductsEx("", "", 7) | Where-Object { try { $_.InstallProperty("ProductName") -eq $product } catch { $false } }).Count
 }
 function Remains { return @($dir, $link, $uninstallKey, $schemeKey, $aumidKey) | Where-Object { Test-Path $_ } }
 
