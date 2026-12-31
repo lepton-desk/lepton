@@ -59,9 +59,13 @@ pub fn is(program: *const win.Path) bool {
 /// Asks every running copy of `program` to close and waits for it. `error.InUse` when one
 /// is still there afterwards.
 pub fn close(program: *const win.Path) win.Error!void {
-    const session = Session.open(program) orelse return error.InUse;
-    defer session.close();
-    if (!session.busy()) return;
-    _ = c.RmShutdown(session.handle, 0, null);
-    if (session.busy()) return error.InUse;
+    {
+        const session = Session.open(program) orelse return error.InUse;
+        defer session.close();
+        if (!session.busy()) return;
+        _ = c.RmShutdown(session.handle, 0, null);
+    }
+    // Asked in a new session: the one that closed them keeps them listed, as stopped, for
+    // a restart (measured: the program had ended with 0 and was still called running).
+    if (is(program)) return error.InUse;
 }
