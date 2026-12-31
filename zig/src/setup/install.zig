@@ -8,11 +8,16 @@
 //! them (`crates/cli/src/commands/installer_tables.rs`): the same AppUserModelID, schemes and
 //! notification name, so either package installs the same application.
 //!
+//! The same application installed by its `.msi` is replaced (`msi.zig`): its folder is set
+//! aside like an older version's, then Windows Installer removes the product, and the new
+//! folder goes in. If that removal fails the folder is put back.
+//!
 //! Uninstall removes the files the list names and the folders left empty by that, the
 //! registry values and the shortcut. The application's data (`%LOCALAPPDATA%\<identifier>`,
 //! `%APPDATA%\<identifier>`) stays unless the user asks for it to go.
 
 const std = @import("std");
+const msi = @import("msi.zig");
 const payload = @import("payload.zig");
 const running = @import("running.zig");
 const win = @import("win.zig");
@@ -21,8 +26,8 @@ const W = win.W;
 
 pub const Error = win.Error || payload.Error || error{ Cancelled, OutOfMemory, Newer, Foreign, Running };
 
-/// What is in the install folder before this setup runs.
-pub const State = enum { fresh, upgrade, same, newer, foreign };
+/// What is installed before this setup runs. `msi`: this application, by its `.msi`.
+pub const State = enum { fresh, upgrade, same, newer, foreign, msi };
 
 pub const files_list = ".lepton-setup-files";
 const uninstaller = "uninstall.exe";
@@ -35,6 +40,8 @@ pub const Plan = struct {
     manifest: payload.Manifest,
     dir: win.Path,
     state: State,
+    /// The application as Windows Installer has it, removed by the install.
+    msi: ?msi.Product = null,
     /// The installed version, when there is one.
     installed: [64]u8 = undefined,
     installed_len: usize = 0,
@@ -43,6 +50,20 @@ pub const Plan = struct {
 
     pub fn installedVersion(self: *const Plan) []const u8 {
         return self.installed[0..self.installed_len];
+    }
+
+    fn setInstalled(self: *Plan, version: []const u8) void {
+        self.installed_len = @min(version.len, self.installed.len);
+        @memcpy(self.installed[0..self.installed_len], version[0..self.installed_len]);
+    }
+
+    /// The installed program: as the installed version names it, since an update may have
+    /// renamed it; the MSI says only where its folder is.
+    fn program(self: *const Plan) Error!?win.Path {
+        if (readInstalled(&self.dir)) |old| return try self.dir.join(old.program);
+        const product = if (self.msi) |*found| found else return null;
+        const path = try (product.dir orelse self.dir).join(self.manifest.program);
+        return if (win.exists(&path)) path else null;
     }
 };
 
@@ -69,24 +90,32 @@ pub fn plan(bytes: []const u8) Error!Plan {
         .dir = try (try win.knownFolder(&win.folder_user_programs)).join(manifest.product),
         .state = .fresh,
         .total = total,
+        .msi = msi.find(manifest.upgrade),
     };
+    const new = payload.Version.parse(manifest.version).?;
+    if (out.msi) |*product| {
+        out.state = .msi;
+        out.setInstalled(product.versionText());
+        if (payload.Version.parse(product.versionText())) |old| if (old.orderCore(new) == .gt) {
+            out.state = .newer;
+            return out;
+        };
+    }
     if (!win.exists(&out.dir)) return out;
     const installed = readInstalled(&out.dir) orelse {
-        out.state = .foreign;
+        const ours = if (out.msi) |*product| product.in(&out.dir) else false;
+        if (!ours) out.state = .foreign;
         return out;
     };
     if (!std.mem.eql(u8, installed.identifier, manifest.identifier)) {
         out.state = .foreign;
         return out;
     }
-    const len = @min(installed.version.len, out.installed.len);
-    @memcpy(out.installed[0..len], installed.version[0..len]);
-    out.installed_len = len;
+    out.setInstalled(installed.version);
     const old = payload.Version.parse(installed.version) orelse {
         out.state = .foreign;
         return out;
     };
-    const new = payload.Version.parse(manifest.version).?;
     out.state = switch (new.order(old)) {
         .gt => .upgrade,
         .eq => .same,
@@ -128,12 +157,11 @@ fn makeWay(program: *const win.Path, close_running: bool) Error!void {
 /// that it runs, with nothing changed.
 pub fn install(job: *const Plan, close_running: bool, progress: Progress) Error!void {
     switch (job.state) {
-        .fresh, .upgrade, .same => {},
+        .fresh, .upgrade, .same, .msi => {},
         .newer => return error.Newer,
         .foreign => return error.Foreign,
     }
-    // The program as the installed version names it: an update may have renamed it.
-    const program: ?win.Path = if (readInstalled(&job.dir)) |old| try job.dir.join(old.program) else null;
+    const program = try job.program();
     if (program) |*path| if (!close_running and running.is(path)) return error.Running;
     const staging = try job.dir.withSuffix(W(".setup-new"));
     try win.deleteTree(&staging);
@@ -173,19 +201,24 @@ pub fn install(job: *const Plan, close_running: bool, progress: Progress) Error!
     try win.writeFile(&(try staging.join(files_list)), list.items);
     if (progress.stop()) return error.Cancelled;
 
+    // Closed only now, with the new version unpacked: the shortest time without it.
+    if (program) |*path| try makeWay(path, close_running);
     if (win.exists(&job.dir)) {
         const old = try job.dir.withSuffix(W(".setup-old"));
         try win.deleteTree(&old);
-        // Closed only now, with the new version unpacked: the shortest time without it. What
-        // still holds the folder keeps it from being renamed, and nothing is changed yet.
-        if (program) |*path| try makeWay(path, close_running);
+        // What still holds the folder keeps it from being renamed, and nothing is changed yet.
         try win.renameFolder(&job.dir, &old);
+        if (job.msi) |*product| product.remove() catch |err| {
+            win.rename(&old, &job.dir) catch {};
+            return err;
+        };
         win.rename(&staging, &job.dir) catch |err| {
             win.rename(&old, &job.dir) catch {};
             return err;
         };
         win.deleteTree(&old) catch {};
     } else {
+        if (job.msi) |*product| try product.remove();
         try win.createDirs(&job.dir.parent());
         try win.rename(&staging, &job.dir);
     }

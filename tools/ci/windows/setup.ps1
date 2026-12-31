@@ -1,10 +1,11 @@
-param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$App, [Parameter(Mandatory)][string]$Out)
+param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$App, [Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Msi)
 # setup.exe from outside: its window (a screenshot, then closed), `/S` install and what it
 # wrote — the folder, Settings → Apps' entry, the Start menu shortcut and its
 # AppUserModelID, the link scheme, the notification name — the installed program opened
 # and measured, the same version installed again over it, then again and removed while the
 # program is open (`/S` leaves it running, `/CLOSE` and the window's Continue close it),
-# and what is left. Every check runs; the script fails at the end if any did.
+# and what is left. Last, the same app's .msi: setup.exe replaces what it installed, and it
+# refuses to install over what setup.exe did. Every check runs; the script fails at the end if any did.
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force $Out | Out-Null
 $report = Join-Path $Out "setup.txt"
@@ -165,6 +166,53 @@ $moved = Get-ChildItem $env:TEMP -Filter "lepton-uninstall-*.exe" -ErrorAction S
 Say "     uninstall.exe moved to the temporary folder: $(($moved | ForEach-Object { $_.Name }) -join ', ')"
 $data = @((Join-Path $env:LOCALAPPDATA $identifier), (Join-Path $env:APPDATA $identifier)) | Where-Object { Test-Path $_ }
 Say "     the app's data kept: $($data -join ', ')"
+
+# One application, two packages, one folder: never both installed.
+function Msiexec([string]$what, [string]$log) {
+  return (Start-Process msiexec -ArgumentList "$what `"$Msi`" /qn /l*v `"$(Join-Path $Out $log)`"" -Wait -PassThru).ExitCode
+}
+# Windows Installer's own entries for the app; setup.exe's key is the identifier.
+function MsiEntries {
+  return @(Get-ChildItem (Split-Path $uninstallKey) | Where-Object { $_.PSChildName -like "{*}" } | Get-ItemProperty | Where-Object { $_.DisplayName -eq $product }).Count
+}
+function Remains { return @($dir, $link, $uninstallKey, $schemeKey, $aumidKey) | Where-Object { Test-Path $_ } }
+
+$code = Msiexec "/i" "msi-first.log"
+Check ($code -eq 0 -and (MsiEntries) -eq 1) "msi first" "exit $code"
+$running = OpenProgram
+$before = Listing
+$busy = Start-Process $Setup -ArgumentList "/S" -Wait -PassThru
+Check ($busy.ExitCode -eq 4) "setup /S while the msi's program is open" "exit $($busy.ExitCode)"
+Check (-not $running.HasExited -and (Listing) -eq $before -and (MsiEntries) -eq 1) "msi left alone" "its files and entry as they were"
+
+$asks = Start-Process $Setup -PassThru
+[void]$asks.Handle
+if (WaitFor { [W.I]::WindowOf([uint32]$asks.Id, "LeptonSetup") -ne [System.IntPtr]::Zero } 10) {
+  $window = [W.I]::WindowOf([uint32]$asks.Id, "LeptonSetup")
+  Start-Sleep -Milliseconds 500
+  & (Join-Path $PSScriptRoot "window-facts.ps1") -Id $asks.Id -Handle $window -Shot (Join-Path $Out "setup-over-msi.png") | Out-Null
+}
+[void]$asks.CloseMainWindow()
+Check ($asks.WaitForExit(5000) -and $asks.ExitCode -eq 6 -and (MsiEntries) -eq 1) "window over the msi" "exit $($asks.ExitCode), nothing changed"
+
+$over = Start-Process $Setup -ArgumentList "/S", "/CLOSE" -Wait -PassThru
+Check ($over.ExitCode -eq 0) "setup replaces the msi" "exit $($over.ExitCode)"
+Check ($running.WaitForExit(1000) -and $running.ExitCode -eq 0) "msi's program closed" "exit $($running.ExitCode)"
+Check ((MsiEntries) -eq 0) "one entry left" "Windows Installer has $(MsiEntries)"
+Check ((@(Remains).Count -eq 5) -and (Test-Path (Join-Path $dir ".lepton-setup"))) "setup's own in place" "$(Remains)"
+Check (-not (Test-Path "$dir.setup-new") -and -not (Test-Path "$dir.setup-old")) "no staging left over the msi" "$dir.setup-new, .setup-old"
+
+$before = Listing
+$code = Msiexec "/i" "msi-refused.log"
+Check ($code -eq 1603) "msi over setup is refused" "exit $code"
+Check ((Listing) -eq $before -and (MsiEntries) -eq 0 -and @(Remains).Count -eq 5) "setup left alone" "its files and entry as they were"
+
+$remove = Start-Process (Join-Path $dir "uninstall.exe") -ArgumentList "/S" -Wait -PassThru
+Check ($remove.ExitCode -eq 0 -and @(Remains).Count -eq 0) "uninstalled after the msi" "exit $($remove.ExitCode) $(Remains)"
+$code = Msiexec "/i" "msi-after.log"
+Check ($code -eq 0) "msi after setup is gone" "exit $code"
+$code = Msiexec "/x" "msi-removed.log"
+Check ($code -eq 0 -and @(Remains).Count -eq 0) "msi removed" "exit $code $(Remains)"
 
 if ($failures.Count) { Say "failed: $($failures -join ', ')"; exit 1 }
 Say "all passed"

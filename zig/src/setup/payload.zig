@@ -226,6 +226,9 @@ pub const Manifest = struct {
     program: []const u8 = "",
     /// `share/notes/icon.ico`, when the bundle has one.
     icon: []const u8 = "",
+    /// The MSI's upgrade code (`{…}`), by which the same application installed from its
+    /// `.msi` is found; empty in what an older CLI wrote.
+    upgrade: []const u8 = "",
     /// The text the schemes are read from again (`schemes()`).
     text: []const u8 = "",
 
@@ -244,6 +247,7 @@ pub const Manifest = struct {
             if (std.mem.eql(u8, key, "publisher")) manifest.publisher = value;
             if (std.mem.eql(u8, key, "program")) manifest.program = value;
             if (std.mem.eql(u8, key, "icon")) manifest.icon = value;
+            if (std.mem.eql(u8, key, "upgrade")) manifest.upgrade = value;
         }
         if (!identifierOk(manifest.identifier)) return error.BadManifest;
         if (!productOk(manifest.product)) return error.BadManifest;
@@ -328,11 +332,18 @@ pub const Version = struct {
         return .{ .major = numbers[0], .minor = numbers[1], .patch = numbers[2], .pre = pre };
     }
 
-    pub fn order(a: Version, b: Version) std.math.Order {
+    /// By `major.minor.patch` alone: all a Windows Installer version says.
+    pub fn orderCore(a: Version, b: Version) std.math.Order {
         inline for (.{ "major", "minor", "patch" }) |field| {
             const by = std.math.order(@field(a, field), @field(b, field));
             if (by != .eq) return by;
         }
+        return .eq;
+    }
+
+    pub fn order(a: Version, b: Version) std.math.Order {
+        const core = a.orderCore(b);
+        if (core != .eq) return core;
         // A release is above its pre-releases.
         if (a.pre.len == 0 or b.pre.len == 0) return std.math.order(@intFromBool(a.pre.len == 0), @intFromBool(b.pre.len == 0));
         var left = std.mem.splitScalar(u8, a.pre, '.');
@@ -493,6 +504,19 @@ test "the manifest's fields and schemes" {
     try testing.expectError(error.BadManifest, Manifest.parse("identifier=a\nproduct=N:\nversion=1.0.0\nprogram=bin/n.exe\n"));
     try testing.expectError(error.BadManifest, Manifest.parse("identifier=a\nproduct=N\nversion=1.0\nprogram=bin/n.exe\n"));
     try testing.expectError(error.BadManifest, Manifest.parse("identifier=a\nproduct=N\nversion=1.0.0\nprogram=../n.exe\n"));
+}
+
+test "the MSI's upgrade code, when the CLI wrote one" {
+    const code = "{0123ABCD-0123-8123-8123-0123456789AB}";
+    try testing.expectEqualStrings("", (try Manifest.parse(sample_manifest)).upgrade);
+    try testing.expectEqualStrings(code, (try Manifest.parse(sample_manifest ++ "upgrade=" ++ code ++ "\n")).upgrade);
+}
+
+test "an MSI's version is compared without the pre-release it cannot say" {
+    const installed = Version.parse("0.1.9").?;
+    try testing.expectEqual(.eq, installed.orderCore(Version.parse("0.1.9-beta.3").?));
+    try testing.expectEqual(.gt, installed.orderCore(Version.parse("0.1.8").?));
+    try testing.expectEqual(.lt, installed.orderCore(Version.parse("0.2.0-beta.1").?));
 }
 
 test "versions order as SemVer orders them" {

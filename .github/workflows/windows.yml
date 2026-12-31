@@ -303,13 +303,14 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           $here = Get-ChildItem "$env:RUNNER_TEMP\ci-app\src-lepton\bundle\*-setup.exe" | Select-Object -First 1
           $linux = Get-ChildItem "$env:RUNNER_TEMP\linux-package\*-setup.exe" | Select-Object -First 1
+          $msi = (Get-ChildItem "$env:RUNNER_TEMP\ci-app\src-lepton\bundle\*.msi" | Select-Object -First 1).FullName
           $a = (Get-FileHash $here.FullName).Hash
           $b = (Get-FileHash $linux.FullName).Hash
           "setup.exe  windows $($here.Length) $a  linux $($linux.Length) $b  identical: $($a -eq $b)" | Tee-Object -Append "$out\compare.txt"
           "program  windows $((Get-FileHash $env:LEPTON_SETUP_PROGRAM).Hash)" | Tee-Object -Append "$out\compare.txt"
-          & "$env:GITHUB_WORKSPACE\tools\ci\windows\setup.ps1" -Setup $here.FullName -App "$env:RUNNER_TEMP\ci-app" -Out "$out\windows-made"
+          & "$env:GITHUB_WORKSPACE\tools\ci\windows\setup.ps1" -Setup $here.FullName -App "$env:RUNNER_TEMP\ci-app" -Out "$out\windows-made" -Msi $msi
           $made = $LASTEXITCODE
-          & "$env:GITHUB_WORKSPACE\tools\ci\windows\setup.ps1" -Setup $linux.FullName -App "$env:RUNNER_TEMP\ci-app" -Out "$out\linux-made"
+          & "$env:GITHUB_WORKSPACE\tools\ci\windows\setup.ps1" -Setup $linux.FullName -App "$env:RUNNER_TEMP\ci-app" -Out "$out\linux-made" -Msi $msi
           if ($made -or $LASTEXITCODE) { exit 1 }
 
       # The same app with "window": { "decorations": false }: the page's bar is the title bar.

@@ -106,7 +106,7 @@ pub fn write(spec: &Installer<'_>) -> Result<String, CliError> {
     let (directories, files) = layout(spec)?;
     let cabinet = cabinet(&files, spec.mtime, spec.out)?;
 
-    let upgrade = name_uuid("upgrade", &[spec.identifier]);
+    let upgrade = upgrade_code(spec.identifier);
     let mut digest = sha2::Sha256::new();
     digest.update(&cabinet);
     digest.update(spec.product.as_bytes());
@@ -396,10 +396,17 @@ fn slashed(path: &Path) -> String {
         .join("/")
 }
 
+/// The UpgradeCode every version of an application shares; setup.exe looks for it too.
+pub fn upgrade_code(identifier: &str) -> String {
+    name_uuid("upgrade", &[identifier])
+}
+
 /// A name-based UUID (RFC 9562 version 8, SHA-256 of `kind` and `parts`), braced and in
 /// upper case as the database's GUID columns want it.
 pub fn name_uuid(kind: &str, parts: &[&str]) -> String {
     let mut digest = sha2::Sha256::new();
+    // It stays: with another seed a new
+    // version would no longer find, and replace, the one installed.
     digest.update(b"lepton-msi\0");
     digest.update(kind.as_bytes());
     for part in parts {
@@ -555,6 +562,9 @@ mod tests {
             "Registry",
             "Upgrade",
             "LaunchCondition",
+            "AppSearch",
+            "RegLocator",
+            "Signature",
             "CustomAction",
             "Icon",
         ] {
@@ -664,6 +674,38 @@ mod tests {
         ensure!(
             upgrade.contains(&(Some(String::from("1.2.3")), Some(512))),
             "the same version is removed: {upgrade:?}"
+        );
+        // Installed by setup.exe, whose entry has this value (`zig/src/setup/install.zig`):
+        // the MSI stops before it writes into the same folder.
+        let entry = assert_ok!(
+            package.select_rows(::msi::Select::table("RegLocator")),
+            "setup.exe's entry"
+        )
+        .map(|row| {
+            (
+                row[2].as_str().unwrap_or_default().to_owned(),
+                row[3].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect::<Vec<_>>();
+        assert_eq!(
+            entry,
+            vec![(
+                String::from(
+                    "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\style.lepton.notes"
+                ),
+                String::from("LeptonSetup")
+            )]
+        );
+        let conditions = assert_ok!(
+            package.select_rows(::msi::Select::table("LaunchCondition")),
+            "conditions"
+        )
+        .map(|row| row[0].as_str().unwrap_or_default().to_owned())
+        .collect::<Vec<_>>();
+        ensure!(
+            conditions.contains(&String::from("Installed OR NOT SETUPFOUND")),
+            "setup.exe's install is refused, a removal never: {conditions:?}"
         );
         Ok(())
     }
