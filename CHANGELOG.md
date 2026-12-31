@@ -28,6 +28,8 @@ both are listed here, though the Linux beta.2 core already answers them.
   all of them serve `public/` at the page's root (measured in Vite, Next.js, Astro and
   Angular), so the module needs no bundler plugin. The setting is `wasm.source`; a module
   made by another tool needs none, its `.wasm` goes into `public/`.
+- `--wasm rust`: the same module as a Cargo package (`src-wasm/Cargo.toml`), for its crates.
+  It needs Rust with the `wasm32-unknown-unknown` target, and says how to get them.
 - One application is not installed twice on Windows. setup.exe finds it by the MSI's upgrade
   code (`setup/msi.zig`), says so and replaces it, unless the installed one is newer; its
   data stays. The other way round the MSI stops with the reason and changes nothing. Both

@@ -485,10 +485,9 @@ fn extra_injections(manifest: &Manifest) -> Vec<Injection> {
 
     let mut out = vec![Injection {
         path: format!("src/measures.{extension}"),
-        contents: if manifest.wasm {
-            crate::wasm_module::measures(measures, manifest.language)
-        } else {
-            measures.to_owned()
+        contents: match manifest.wasm {
+            Some(source) => crate::wasm_module::measures(measures, manifest.language, source),
+            None => measures.to_owned(),
         },
         mode: Mode::Write,
     }];

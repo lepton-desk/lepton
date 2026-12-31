@@ -50,11 +50,11 @@ pub struct Flags {
     #[arg(long, value_name = "LIST")]
     pub plugins: Option<String>,
 
-    /// Adds a WebAssembly module for the page, written in Zig: `src-wasm/main.zig`,
+    /// Adds a WebAssembly module for the page, in `zig` (without a name) or `rust`: `src-wasm/`,
     /// compiled by `lepton build` and `lepton dev`. With any template, for
     /// `--target webview`.
-    #[arg(long)]
-    pub wasm: bool,
+    #[arg(long, value_enum, value_name = "LANGUAGE", num_args = 0..=1, default_missing_value = "zig")]
+    pub wasm: Option<WasmLanguage>,
 
     /// The package manager the project will use: `npm`, `pnpm`, `yarn` or `bun`. Omitted:
     /// the one that started this command (`npm create`, `pnpm create`, …), else pnpm when
@@ -150,7 +150,7 @@ impl Flags {
             None => wizard(&self, paint)?,
         };
         // Before anything is written: a native project has no page to load it.
-        if self.wasm && resolved.target == RenderMode::Native {
+        if self.wasm.is_some() && resolved.target == RenderMode::Native {
             return Err(CliError::Invalid(
                 "--wasm is for a page: use it with --target webview".to_owned(),
             ));
@@ -165,9 +165,9 @@ impl Flags {
             );
         }
 
-        if self.wasm {
-            let source = lepton_template_injector::wasm_module::SOURCE;
-            println!("{}", paint.answered("WASM", &format!("Zig · {source}")));
+        if let Some(source) = self.wasm.map(WasmLanguage::source) {
+            let answer = format!("{} · {}", source.name(), source.code());
+            println!("{}", paint.answered("WASM", &answer));
         }
 
         let manager = super::new_setup::choose_manager(self.package_manager.as_deref(), &chain)?;
@@ -214,8 +214,8 @@ impl Flags {
             Err(error) => return Err(staging.discard(CliError::from(error))),
         };
 
-        if manifest.wasm
-            && let Err(error) = lepton_template_injector::wasm_module::ignore_output(&root)
+        if let Some(source) = manifest.wasm
+            && let Err(error) = lepton_template_injector::wasm_module::ignore_output(&root, source)
         {
             return Err(staging.discard(CliError::Invalid(format!(
                 "could not write .gitignore: {error}"
@@ -267,7 +267,7 @@ impl Flags {
             RenderMode::Webview => RenderPath::Webview,
         };
         manifest.plugins = resolved.plugins.clone();
-        manifest.wasm = self.wasm;
+        manifest.wasm = self.wasm.map(WasmLanguage::source);
         manifest.window_width = self.width;
         manifest.window_height = self.height;
 
@@ -617,6 +617,22 @@ fn language_of(template: &str) -> Result<lepton_template_injector::Language, Cli
         _ => Err(CliError::Invalid(format!(
             "`{template}` does not end in a language: expected `-ts` or `-js`"
         ))),
+    }
+}
+
+/// What `--wasm` writes the page's module in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum WasmLanguage {
+    Zig,
+    Rust,
+}
+
+impl WasmLanguage {
+    fn source(self) -> lepton_template_injector::wasm_module::Source {
+        match self {
+            Self::Zig => lepton_template_injector::wasm_module::Source::Zig,
+            Self::Rust => lepton_template_injector::wasm_module::Source::Rust,
+        }
     }
 }
 

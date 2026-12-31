@@ -198,6 +198,7 @@ impl Flags {
         for step in &steps {
             super::launch::clear_installed_frontend(step)?;
             report.run(step).map_err(CliError::from)?;
+            super::page_module::finish(root, step)?;
             // After every core build, the declarations step included: the frontend step
             // that follows type-checks against them.
             if super::launch::is_core_build(step) {

@@ -20,6 +20,15 @@ test("the first bare word is the name; flag values are not", () => {
   ]);
 });
 
+test("--wasm takes a language or nothing", () => {
+  const rust = parse(["--wasm", "rust", "Notes"]);
+  assert.equal(rust.name, "Notes");
+  assert.deepEqual(rust.rest, ["--wasm", "rust"]);
+  const plain = parse(["--wasm", "Notes"]);
+  assert.equal(plain.name, "Notes");
+  assert.deepEqual(newArguments("Notes", plain), ["new", "Notes", "--wasm", "--install"]);
+});
+
 test("install is the default and not repeated", () => {
   const parsed = parse(["Notes"]);
   assert.deepEqual(newArguments("Notes", parsed), ["new", "Notes", "--install"]);

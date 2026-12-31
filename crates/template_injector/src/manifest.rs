@@ -203,7 +203,7 @@ pub struct Manifest {
     pub plugins: Vec<&'static str>,
 
     /// `lepton new --wasm`: the page gets a WebAssembly module (`wasm_module.rs`).
-    pub wasm: bool,
+    pub wasm: Option<crate::wasm_module::Source>,
 }
 
 impl Manifest {
@@ -227,7 +227,7 @@ impl Manifest {
             sdk_scope: SDK_SCOPE.to_owned(),
             language: Language::default(),
             plugins: Vec::new(),
-            wasm: false,
+            wasm: None,
         }
     }
 }
@@ -343,7 +343,7 @@ pub fn render_manifest(manifest: &Manifest) -> String {
     }
     let fs = manifest.plugins.contains(&"fs");
     let frontend = manifest.target.frontend();
-    let comma = if fs || frontend.is_some() || manifest.wasm {
+    let comma = if fs || frontend.is_some() || manifest.wasm.is_some() {
         ","
     } else {
         ""
@@ -364,7 +364,7 @@ pub fn render_manifest(manifest: &Manifest) -> String {
         // developer's decision, written here by name.
         let _ = writeln!(out, "  \"plugins\": {{");
         let _ = writeln!(out, "    \"fs\": {{ \"scope\": [\"$APPDATA\"] }}");
-        let more = frontend.is_some() || manifest.wasm;
+        let more = frontend.is_some() || manifest.wasm.is_some();
         let _ = writeln!(out, "  }}{}", if more { "," } else { "" });
     }
     if let Some((dist, dev_args)) = frontend {
@@ -372,10 +372,14 @@ pub fn render_manifest(manifest: &Manifest) -> String {
         let _ = writeln!(out, "  \"frontend\": {{");
         let _ = writeln!(out, "    \"dist\": {},", json_string(dist));
         let _ = writeln!(out, "    \"devArgs\": [{}]", args.join(", "));
-        let _ = writeln!(out, "  }}{}", if manifest.wasm { "," } else { "" });
+        let _ = writeln!(
+            out,
+            "  }}{}",
+            if manifest.wasm.is_some() { "," } else { "" }
+        );
     }
-    if manifest.wasm {
-        let source = json_string(crate::wasm_module::SOURCE);
+    if let Some(source) = manifest.wasm {
+        let source = json_string(source.setting());
         let _ = writeln!(out, "  \"wasm\": {{ \"source\": {source} }}");
     }
     let _ = writeln!(out, "}}");

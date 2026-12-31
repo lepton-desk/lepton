@@ -2,7 +2,7 @@
  * The page's WebAssembly module: `src-wasm/main.zig`, compiled to `public/page.wasm` by
  * `lepton build` and `lepton dev`.
  *
- * Add an `export fn` there, its type to `PageModule`, and a function here that calls it.
+ * Add an exported function there, its type to `PageModule`, and a function here that calls it.
  */
 
 /** What `src-wasm/main.zig` exports. */

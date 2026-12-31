@@ -1,8 +1,8 @@
-//! `wasm.source` in `lepton.config.json`: the page's own WebAssembly module, in Zig.
+//! `wasm.source` in `lepton.config.json`: the page's own WebAssembly module, in Zig or Rust.
 //!
 //! Compiled to `public/page.wasm` before anything reads `public/` — the bundler in
-//! `lepton build`, the server in `lepton dev` — with the Zig the core is built with. While
-//! the window is open, `lepton dev` compiles it again when a file beside it changes; the
+//! `lepton build`, the server in `lepton dev`. A `.zig` file is compiled with the Zig the core
+//! is built with; a `Cargo.toml` with Cargo, and its `cdylib` copied there. While the window is open, `lepton dev` compiles it again when a file beside it changes; the
 //! page takes the new module at its next load.
 
 use std::path::{Path, PathBuf};
@@ -11,12 +11,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use lepton_orchestrator::Step;
-use lepton_template_injector::wasm_module::OUTPUT;
+use lepton_template_injector::wasm_module::{OUTPUT, Source};
 
 use super::CliError;
 
 /// The tool name the step carries in a plan.
 pub const TOOL: &str = "wasm";
+
+const RUST_TARGET: &str = "wasm32-unknown-unknown";
+const RUST_CACHE: &str = "src-lepton/.zig-cache/page-module";
 
 /// How the module is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,15 +43,15 @@ pub fn source(root: &Path) -> Result<Option<String>, CliError> {
     };
     let Some(source) = value.as_str() else {
         return Err(CliError::Invalid(
-            "\"wasm.source\" must be a string, such as \"src-wasm/main.zig\"".to_owned(),
+            "\"wasm.source\" must be a string, such as \"src-wasm/main.zig\" or \"src-wasm/Cargo.toml\"".to_owned(),
         ));
     };
     let inside = Path::new(source)
         .components()
         .all(|part| matches!(part, std::path::Component::Normal(_)));
-    if !inside || !source.ends_with(".zig") {
+    if !inside || Source::of_setting(source).is_none() {
         return Err(CliError::Invalid(format!(
-            "\"wasm.source\" is {source:?}; name a Zig file inside the project, such as \"src-wasm/main.zig\". A module made by another tool needs no setting: put its .wasm in public/"
+            "\"wasm.source\" is {source:?}; name a Zig file or a Cargo.toml inside the project, such as \"src-wasm/main.zig\". A module made by another tool needs no setting: put its .wasm in public/"
         )));
     }
     if !root.join(source).is_file() {
@@ -65,6 +68,19 @@ pub fn step(root: &Path, zig: &str, mode: Mode) -> Result<Option<Step>, CliError
 }
 
 fn compile(root: &Path, zig: &str, source: &str, mode: Mode) -> Step {
+    if Source::of_setting(source) == Some(Source::Rust) {
+        let step = Step::new(TOOL, "cargo")
+            .arg("build")
+            .args(["--manifest-path", source])
+            .args(["--target", RUST_TARGET])
+            // Beside the core's cache: ignored already, and out of the watched directory.
+            .args(["--target-dir", RUST_CACHE]);
+        let step = match mode {
+            Mode::Debug => step,
+            Mode::Release => step.arg("--release"),
+        };
+        return step.in_dir(root.to_path_buf());
+    }
     Step::new(TOOL, zig)
         .arg("build-exe")
         .arg(source)
@@ -81,13 +97,99 @@ fn compile(root: &Path, zig: &str, source: &str, mode: Mode) -> Step {
         .in_dir(root.to_path_buf())
 }
 
-/// Creates `public/`, which Zig does not.
+/// Before the step: `public/`, which neither tool creates, and for Rust its target, whose
+/// absence rustc reports once per crate.
 pub fn prepare(root: &Path) -> Result<(), CliError> {
+    if source(root)?.as_deref().and_then(Source::of_setting) == Some(Source::Rust) {
+        require_rust(root)?;
+    }
     let output = root.join(OUTPUT);
     let directory = output.parent().unwrap_or(root);
     std::fs::create_dir_all(directory).map_err(|error| {
         CliError::Invalid(format!("could not create {}: {error}", directory.display()))
     })
+}
+
+fn require_rust(root: &Path) -> Result<(), CliError> {
+    let output = std::process::Command::new(lepton_orchestrator::program::resolve("rustc"))
+        .args(["--print", "target-libdir", "--target", RUST_TARGET])
+        .current_dir(root)
+        .output()
+        .map_err(|_| {
+            CliError::Invalid(
+                "the page's WebAssembly module is written in Rust, and no Rust was found: install it from https://rustup.rs".to_owned(),
+            )
+        })?;
+    let libraries = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if output.status.success() && Path::new(&libraries).is_dir() {
+        return Ok(());
+    }
+    Err(CliError::Invalid(format!(
+        "Rust cannot compile to WebAssembly yet: run `rustup target add {RUST_TARGET}`"
+    )))
+}
+
+/// After the step: Cargo's module, copied to `public/`. Zig writes it there itself.
+pub fn finish(root: &Path, step: &Step) -> Result<(), CliError> {
+    if step.tool != TOOL || step.program != "cargo" {
+        return Ok(());
+    }
+    let Some(source) = source(root)? else {
+        return Ok(());
+    };
+    let output = std::process::Command::new(lepton_orchestrator::program::resolve("cargo"))
+        .args([
+            "metadata",
+            "--no-deps",
+            "--format-version",
+            "1",
+            "--manifest-path",
+            &source,
+        ])
+        .current_dir(root)
+        .output()
+        .map_err(|error| CliError::Invalid(format!("could not run cargo metadata: {error}")))?;
+    let name = library_name(&String::from_utf8_lossy(&output.stdout)).ok_or_else(|| {
+        CliError::Invalid(format!(
+            "{source} has no library with crate-type = [\"cdylib\"], which a WebAssembly module is"
+        ))
+    })?;
+    let profile = if step.args.iter().any(|arg| arg == "--release") {
+        "release"
+    } else {
+        "debug"
+    };
+    let built = root
+        .join(RUST_CACHE)
+        .join(RUST_TARGET)
+        .join(profile)
+        .join(format!("{name}.wasm"));
+    std::fs::copy(&built, root.join(OUTPUT))
+        .map(|_| ())
+        .map_err(|error| {
+            CliError::Invalid(format!(
+                "could not copy {} to {OUTPUT}: {error}",
+                built.display()
+            ))
+        })
+}
+
+/// The first `cdylib` in `cargo metadata`'s answer, as its file is named.
+fn library_name(metadata: &str) -> Option<String> {
+    let metadata: serde_json::Value = serde_json::from_str(metadata).ok()?;
+    let target = metadata
+        .get("packages")?
+        .as_array()?
+        .iter()
+        .filter_map(|package| package.get("targets")?.as_array())
+        .flatten()
+        .find(|target| {
+            target
+                .get("crate_types")
+                .and_then(|types| types.as_array())
+                .is_some_and(|types| types.iter().any(|kind| kind == "cdylib"))
+        })?;
+    Some(target.get("name")?.as_str()?.replace('-', "_"))
 }
 
 /// Compiles the module again as it changes while `lepton dev` runs; stopped when dropped.
@@ -101,6 +203,7 @@ impl Watcher {
         let stop = Arc::new(AtomicBool::new(false));
         let seen = Arc::clone(&stop);
         let directory = watched(root, source);
+        let root = root.to_path_buf();
         let thread = std::thread::spawn(move || {
             let mut built = changed(&directory);
             while !seen.load(Ordering::Relaxed) {
@@ -113,7 +216,8 @@ impl Watcher {
                 built = now;
                 let began = Instant::now();
                 let report = super::report::Report::new();
-                if lepton_orchestrator::run_streaming(&step).is_ok() {
+                let compiled = lepton_orchestrator::run_streaming(&step).is_ok();
+                if compiled && finish(&root, &step).is_ok() {
                     report.fact(
                         "wasm",
                         &format!(
@@ -161,7 +265,7 @@ fn changed(path: &Path) -> Option<std::time::SystemTime> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mode, Watcher, source, step};
+    use super::{Mode, Watcher, library_name, source, step};
     use lepton_orchestrator::testing::{Failure, Scratch};
     use lepton_orchestrator::{
         Step, assert_contains, assert_eq, assert_err, assert_ok, display, ensure,
@@ -179,10 +283,34 @@ mod tests {
     }
 
     #[test]
+    fn a_rust_module_is_built_by_cargo_and_found_by_its_library() -> Result<(), Failure> {
+        let scratch = Scratch::new("page-module-rust")?;
+        scratch.write("src-wasm/Cargo.toml", "")?;
+        scratch.write(
+            "lepton.config.json",
+            r#"{"wasm":{"source":"src-wasm/Cargo.toml"}}"#,
+        )?;
+        let step = assert_ok!(step(scratch.path(), "zig", Mode::Release), "a step");
+        let line = step.map(|step| display(&step)).unwrap_or_default();
+        assert_contains!(&line, "cargo build --manifest-path src-wasm/Cargo.toml");
+        assert_contains!(&line, "--target wasm32-unknown-unknown");
+        assert_contains!(&line, "--release");
+
+        let metadata = r#"{"packages":[{"targets":[
+            {"name":"tool","crate_types":["bin"]},
+            {"name":"my-page","crate_types":["cdylib","rlib"]}]}]}"#;
+        assert_eq!(library_name(metadata).as_deref(), Some("my_page"));
+        assert_eq!(library_name(r#"{"packages":[]}"#), None::<String>);
+        assert_eq!(library_name(""), None::<String>);
+        Ok(())
+    }
+
+    #[test]
     fn a_source_outside_the_project_or_not_zig_is_refused() -> Result<(), Failure> {
         let scratch = Scratch::new("page-module-refused")?;
         for (value, reason) in [
             ("1", "must be a string"),
+            (r#""src-wasm/other.toml""#, "Cargo.toml inside the project"),
             (r#""../main.zig""#, "inside the project"),
             (r#""/main.zig""#, "inside the project"),
             (r#""src-wasm/lib.rs""#, "put its .wasm in public/"),

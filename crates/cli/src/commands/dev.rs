@@ -190,6 +190,7 @@ impl Flags {
         for step in &rebuilds {
             super::launch::clear_installed_frontend(step)?;
             report.run(step).map_err(CliError::from)?;
+            super::page_module::finish(root, step)?;
         }
 
         for step in &background {

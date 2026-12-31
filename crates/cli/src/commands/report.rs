@@ -39,6 +39,7 @@ pub fn label(step: &Step) -> &'static str {
             "types"
         }
         (_, Some("build-exe")) if zig => super::page_module::TOOL,
+        ("cargo", Some("build")) => super::page_module::TOOL,
         _ if zig => "core",
         (_, Some("--dir")) => "package",
         (_, Some("install")) => "install",
@@ -267,6 +268,7 @@ mod tests {
             label(&step("zig", &["build-exe", "src-wasm/main.zig"])),
             "wasm"
         );
+        assert_eq!(label(&step("cargo", &["build", "--release"])), "wasm");
         assert_eq!(label(&step("zig-0.16", &["build", "commands"])), "types");
         assert_eq!(label(&step("pnpm", &["run", "build"])), "frontend");
         assert_eq!(

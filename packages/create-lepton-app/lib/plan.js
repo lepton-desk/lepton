@@ -32,6 +32,14 @@ export function parse(argv) {
     const word = argv[index] ?? "";
     if (word === "--no-install") {
       install = false;
+    } else if (word === "--wasm") {
+      // Its value is optional: `--wasm`, `--wasm rust`.
+      rest.push(word);
+      const language = argv[index + 1] ?? "";
+      if (language === "zig" || language === "rust") {
+        rest.push(language);
+        index += 1;
+      }
     } else if (valued.has(word)) {
       rest.push(word, argv[index + 1] ?? "");
       index += 1;

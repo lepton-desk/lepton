@@ -58,7 +58,8 @@ pub fn parse_config(text: &str) -> Result<Manifest, ManifestError> {
         wasm: root
             .get("wasm")
             .and_then(|wasm| wasm.get("source"))
-            .is_some(),
+            .and_then(Value::as_str)
+            .and_then(crate::wasm_module::Source::of_setting),
     };
 
     // Validated after parsing, so the same rules apply to a file that was hand-edited
