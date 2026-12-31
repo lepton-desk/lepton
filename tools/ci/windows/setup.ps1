@@ -104,14 +104,14 @@ function OpenProgram {
 }
 function Listing { return (Get-ChildItem $dir -Recurse -Force -File | ForEach-Object { "$($_.FullName) $($_.Length)" }) -join "`n" }
 if ($program) {
-  $app = OpenProgram
+  $running = OpenProgram
   $before = Listing
   $busy = Start-Process $Setup -ArgumentList "/S" -Wait -PassThru
   Check ($busy.ExitCode -eq 4) "install /S while open" "exit $($busy.ExitCode)"
-  Check (-not $app.HasExited -and (Listing) -eq $before) "left alone" "the program runs, its folder as it was"
+  Check (-not $running.HasExited -and (Listing) -eq $before) "left alone" "the program runs, its folder as it was"
   $busy = Start-Process (Join-Path $dir "uninstall.exe") -ArgumentList "/S" -Wait -PassThru
   Check ($busy.ExitCode -eq 4) "uninstall /S while open" "exit $($busy.ExitCode)"
-  Check (-not $app.HasExited -and (Listing) -eq $before) "left whole" "the program runs, no file removed"
+  Check (-not $running.HasExited -and (Listing) -eq $before) "left whole" "the program runs, no file removed"
 
   $asks = Start-Process $Setup -PassThru
   [void]$asks.Handle
@@ -120,22 +120,22 @@ if ($program) {
   $window = [W.I]::WindowOf([uint32]$asks.Id, "LeptonSetup")
   [void][W.I]::SendMessageW($window, $WM_COMMAND, [System.IntPtr]1, [System.IntPtr]::Zero)
   Start-Sleep -Seconds 3
-  Check (-not $app.HasExited) "asks before closing" "the program runs until Continue"
+  Check (-not $running.HasExited) "asks before closing" "the program runs until Continue"
   & (Join-Path $PSScriptRoot "window-facts.ps1") -Id $asks.Id -Handle $window -Shot (Join-Path $Out "setup-asks.png") | ForEach-Object { Say "  $_" }
   [void][W.I]::SendMessageW($window, $WM_COMMAND, [System.IntPtr]1, [System.IntPtr]::Zero)
-  Check ($app.WaitForExit(40000) -and $app.ExitCode -eq 0) "Continue closes it" "exit $($app.ExitCode)"
+  Check ($running.WaitForExit(40000) -and $running.ExitCode -eq 0) "Continue closes it" "exit $($running.ExitCode)"
   Start-Sleep -Seconds 5
   & (Join-Path $PSScriptRoot "window-facts.ps1") -Id $asks.Id -Handle $window -Shot (Join-Path $Out "setup-closed-it.png") | Out-Null
   [void]$asks.CloseMainWindow()
   Check ($asks.WaitForExit(5000) -and $asks.ExitCode -eq 0) "installed after Continue" "exit $($asks.ExitCode)"
 
-  $app = OpenProgram
+  $running = OpenProgram
   $closing = Start-Process $Setup -ArgumentList "/S", "/CLOSE" -Wait -PassThru
   Check ($closing.ExitCode -eq 0) "install /S /CLOSE" "exit $($closing.ExitCode)"
-  Check ($app.WaitForExit(1000) -and $app.ExitCode -eq 0) "closed by /CLOSE" "exit $($app.ExitCode)"
+  Check ($running.WaitForExit(1000) -and $running.ExitCode -eq 0) "closed by /CLOSE" "exit $($running.ExitCode)"
   Check (-not (Test-Path "$dir.setup-new") -and -not (Test-Path "$dir.setup-old")) "no staging left after /CLOSE" "$dir.setup-new, .setup-old"
   # For the uninstall below, which closes it.
-  $app = OpenProgram
+  $running = OpenProgram
 }
 
 # The uninstall window, then closed; then `/S /CLOSE`.
