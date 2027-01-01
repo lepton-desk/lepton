@@ -26,6 +26,9 @@ pub const Owner = struct {
     close_requested: *const fn (context: *anyopaque) void,
     /// The window moved: popups the engine draws (`<select>`, menus) follow it.
     moved: *const fn (context: *anyopaque) void,
+    /// The keyboard came to the window: the engine's own window inside it takes it on.
+    /// Without this, Enter in a window brought to the front did not reach the page (CI).
+    focused: ?*const fn (context: *anyopaque) void = null,
     /// The window's taskbar button was made — the first time, or anew after Explorer
     /// restarted: what it showed has to be shown again (`taskbar.zig`).
     taskbar_ready: ?*const fn (context: *anyopaque) void = null,
@@ -272,6 +275,7 @@ fn procedure(window: c.HWND, message: c.UINT, wparam: c.WPARAM, lparam: c.LPARAM
         },
         c.WM_ACTIVATE => owner.state_changed(owner.context),
         c.WM_MOVE, c.WM_MOVING => owner.moved(owner.context),
+        c.WM_SETFOCUS => if (owner.focused) |focused| focused(owner.context),
         c.WM_CLOSE => {
             owner.close_requested(owner.context);
             return 0;

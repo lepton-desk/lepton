@@ -51,7 +51,7 @@ pub fn open(host: *View, args: *c.ICoreWebView2NewWindowRequestedEventArgs) bool
     }
     _ = args.lpVtbl.*.AddRef.?(args);
     slot.* = .{ .used = true, .host = host, .hwnd = hwnd, .args = args, .deferral = deferral };
-    slot.owner = .{ .context = slot, .resized = &onResized, .state_changed = &onState, .close_requested = &onClose, .moved = &onMoved };
+    slot.owner = .{ .context = slot, .resized = &onResized, .state_changed = &onState, .close_requested = &onClose, .moved = &onMoved, .focused = &onFocused };
     window.attach(hwnd, &slot.owner);
     const environment = host.environment;
     if (!wv.ok(environment.lpVtbl.*.CreateCoreWebView2Controller.?(environment, hwnd, &slot.created))) {
@@ -176,6 +176,11 @@ fn onClose(context: *anyopaque) void {
 fn onMoved(context: *anyopaque) void {
     const slot: *Popup = @ptrCast(@alignCast(context));
     if (slot.controller) |controller| _ = controller.lpVtbl.*.NotifyParentWindowPositionChanged.?(controller);
+}
+
+fn onFocused(context: *anyopaque) void {
+    const slot: *Popup = @ptrCast(@alignCast(context));
+    if (slot.controller) |controller| _ = controller.lpVtbl.*.MoveFocus.?(controller, c.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
 }
 
 fn onResource(

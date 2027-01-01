@@ -51,6 +51,8 @@ both are listed here, though the Linux beta.2 core already answers them.
 - `app.keep`: `keep(state)` and `kept()` (`@lepton-desk/api/app`) entrust up to 60 KB of
   JSON to the core's memory (`webview/kept.zig`), where it outlives the page's process and a
   reload; never on disk, masked in recordings.
+- On Windows the keyboard goes to the page when its window comes to the front
+  (`WM_SETFOCUS`); in CI an Enter pressed there did not reach the page.
 - One application is not installed twice on Windows. setup.exe finds it by the MSI's upgrade
   code (`setup/msi.zig`), says so and replaces it, unless the installed one is newer; its
   data stays. The other way round the MSI stops with the reason and changes nothing. Both

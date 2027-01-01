@@ -223,7 +223,7 @@ pub fn main() !u8 {
     };
     comptime std.debug.assert(@sizeOf(c.LeptonServoSurface) == 40);
     comptime std.debug.assert(@offsetOf(c.LeptonServoSurface, "window") == 24);
-    comptime std.debug.assert(@sizeOf(c.LeptonServoCallbacks) == 72);
+    comptime std.debug.assert(@sizeOf(c.LeptonServoCallbacks) == 80);
     comptime std.debug.assert(@offsetOf(c.LeptonServoCallbacks, "loaded") == 40);
     const callbacks: c.LeptonServoCallbacks = .{
         .context = &state,

@@ -218,6 +218,7 @@ pub const View = struct {
             .state_changed = &onStateChanged,
             .close_requested = &onCloseRequested,
             .moved = &onMoved,
+            .focused = &onFocused,
             .taskbar_ready = &onTaskbarReady,
         };
         window.attach(self.window, &self.owner);
@@ -244,7 +245,7 @@ pub const View = struct {
     fn showController(self: *View) void {
         _ = self.controller.lpVtbl.*.put_IsVisible.?(self.controller, c.TRUE);
         self.fitController();
-        _ = self.controller.lpVtbl.*.MoveFocus.?(self.controller, c.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        onFocused(self);
     }
 
     fn fitController(self: *View) void {
@@ -524,6 +525,11 @@ pub const View = struct {
     fn onMoved(context: *anyopaque) void {
         const self: *View = @ptrCast(@alignCast(context));
         _ = self.controller.lpVtbl.*.NotifyParentWindowPositionChanged.?(self.controller);
+    }
+
+    fn onFocused(context: *anyopaque) void {
+        const self: *View = @ptrCast(@alignCast(context));
+        _ = self.controller.lpVtbl.*.MoveFocus.?(self.controller, c.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
     }
 
     /// The page's element went fullscreen or back: the window follows, borderless over

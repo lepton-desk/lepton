@@ -3,7 +3,8 @@
 //!
 //! The page is opened again. One that ends over and over is not: after `limit` times in
 //! `within_ms` the window shows a page of the core's own that says so, with a link that
-//! starts afresh. What the page had entrusted to the core comes back with `app.keep`
+//! starts afresh and one that closes the application (a window without a title bar has no
+//! other button; the page's own are gone). What the page had entrusted to the core comes back with `app.keep`
 //! (`kept.zig`). `window.recover: false` leaves it all to the engine, as before.
 //!
 //! This file is the rule and the page; each engine's view hears of the end its own way
@@ -69,21 +70,25 @@ const before_home =
     \\<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark">
     \\<style>
     \\body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:start;gap:16px;padding:24px;box-sizing:border-box;font:16px/1.5 system-ui,sans-serif}
-    \\p{margin:0;max-width:36em}
+    \\p,nav{margin:0;max-width:36em}
+    \\nav{display:flex;flex-wrap:wrap;gap:12px}
+    \\header{position:fixed;inset:0 0 auto;height:32px;app-region:drag}
     \\a{color:inherit;border:1px solid;border-radius:6px;padding:10px 18px;text-decoration:none}
     \\a:focus-visible{outline:3px solid Highlight;outline-offset:2px}
     \\</style>
+    \\<header></header>
     \\<p id="says">This window stopped working several times in a row.</p>
-    \\<a id="again" href="
+    \\<nav><a id="again" href="
 ;
 const after_home =
-    \\/">Try again</a>
+    \\/">Try again</a><a id="shut" href="close">Close</a></nav>
     \\<script>
     \\again.focus();
     \\if (/^tr\b/i.test(navigator.language)) {
     \\  document.documentElement.lang = "tr";
     \\  says.textContent = "Bu pencere art arda birkaç kez çalışmayı durdurdu.";
     \\  again.textContent = "Yeniden dene";
+    \\  shut.textContent = "Kapat";
     \\}
     \\</script>
 ;
@@ -114,6 +119,8 @@ test "ends far apart are always reopened" {
 test "the stopped page links to the application's start" {
     try std.testing.expect(std.mem.indexOf(u8, stoppedPage(""), "href=\"/\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, stoppedPage("http://localhost:5173"), "href=\"http://localhost:5173/\"") != null);
+    // Beside the stopped page under the run's key: the core's own `close`.
+    try std.testing.expect(std.mem.indexOf(u8, stoppedPage(""), "href=\"" ++ transport.close_name[1..] ++ "\"") != null);
     var out: [256]u8 = undefined;
     const address = try stoppedAddress(&out);
     try std.testing.expectEqualStrings(stopped_name, secret.corePath(address[transport.core_origin.len..]).?);
