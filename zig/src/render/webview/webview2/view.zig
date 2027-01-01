@@ -134,6 +134,8 @@ pub const View = struct {
 
     /// How often a process of the page's ended by itself lately (`recovery.zig`).
     recovery: recovery.Recovery = .{},
+    /// The page being opened takes over from one that ended: it gets the keyboard too.
+    refocus: bool = false,
     /// The address the application starts at, for a new engine that has no page to reload.
     home: [1024]u8 = undefined,
     home_len: usize = 0,
@@ -153,6 +155,7 @@ pub const View = struct {
     failures: c.ICoreWebView2ProcessFailedEventHandler = Failures.make(),
     new_windows: c.ICoreWebView2NewWindowRequestedEventHandler = NewWindows.make(),
     navigations: c.ICoreWebView2NavigationStartingEventHandler = Navigations.make(),
+    arrivals: c.ICoreWebView2NavigationCompletedEventHandler = Arrivals.make(),
     fullscreens: c.ICoreWebView2ContainsFullScreenElementChangedEventHandler = Fullscreens.make(),
     script_added: ScriptAddedHandler = ScriptAdded.make(),
     permission_requests: c.ICoreWebView2PermissionRequestedEventHandler = permissions.Handler.make(),
@@ -302,7 +305,10 @@ pub const View = struct {
         _ = self.webview.lpVtbl.*.add_NewWindowRequested.?(self.webview, &self.new_windows, &token);
         _ = self.webview.lpVtbl.*.add_NavigationStarting.?(self.webview, &self.navigations, &token);
         _ = self.webview.lpVtbl.*.add_ContainsFullScreenElementChanged.?(self.webview, &self.fullscreens, &token);
-        if (recovery.enabled) _ = self.webview.lpVtbl.*.add_ProcessFailed.?(self.webview, &self.failures, &token);
+        if (recovery.enabled) {
+            _ = self.webview.lpVtbl.*.add_ProcessFailed.?(self.webview, &self.failures, &token);
+            _ = self.webview.lpVtbl.*.add_NavigationCompleted.?(self.webview, &self.arrivals, &token);
+        }
         permissions.watch(self.webview, &self.bridge, &self.permission_requests);
         downloads.watch(self.webview, &self.bridge, &self.downloads_starting);
         console.watch(self.webview, &self.console_messages, &self.console_enabled);
@@ -375,6 +381,7 @@ pub const View = struct {
         const self: *View = @ptrCast(@alignCast(data orelse return 0));
         if (self.closed) return 0;
         self.setFullscreen(false);
+        self.refocus = true;
         switch (self.recovery.decide("the page's process")) {
             .reopen => _ = self.webview.lpVtbl.*.Reload.?(self.webview),
             .stop => {
@@ -393,6 +400,7 @@ pub const View = struct {
         if (self.closed) return 0;
         self.setFullscreen(false);
         popup.closeAll();
+        self.refocus = true;
         var buffer: [256]u8 = undefined;
         const address: []const u8 = switch (self.recovery.decide("the engine's process")) {
             .reopen => self.home[0..self.home_len],
@@ -596,6 +604,20 @@ fn onTitle(this: [*c]c.ICoreWebView2DocumentTitleChangedEventHandler, _: [*c]c.I
     return c.S_OK;
 }
 
+/// The page that took over from one that ended is there. A window already in front is told
+/// nothing by Windows (no `WM_SETFOCUS`), so the keyboard is handed on here; one behind
+/// others takes it when it comes to the front, not before.
+fn onArrival(this: [*c]c.ICoreWebView2NavigationCompletedEventHandler, _: [*c]c.ICoreWebView2, _: [*c]c.ICoreWebView2NavigationCompletedEventArgs) callconv(.winapi) c.HRESULT {
+    const self = viewOf("arrivals", this);
+    if (!self.refocus) return c.S_OK;
+    self.refocus = false;
+    if (c.GetForegroundWindow() != self.window) return c.S_OK;
+    // From the engine's old window to ours first, or `MoveFocus` finds nothing to move.
+    _ = c.SetFocus(self.window);
+    View.onFocused(self);
+    return c.S_OK;
+}
+
 /// A process of the engine's ended. The page's and the browser's leave the window empty;
 /// the others (GPU, network, an embedded frame's) WebView2 starts again itself, and one
 /// that only does not answer may yet. Acted on from the message loop, not in here: a new
@@ -674,6 +696,7 @@ fn onScriptAdded(_: [*c]ScriptAddedHandler, hr: c.HRESULT, _: c.LPCWSTR) callcon
 }
 
 const Resources = wv.Handler(c.ICoreWebView2WebResourceRequestedEventHandler, c.ICoreWebView2WebResourceRequestedEventHandlerVtbl, &c.IID_ICoreWebView2WebResourceRequestedEventHandler, onResource);
+const Arrivals = wv.Handler(c.ICoreWebView2NavigationCompletedEventHandler, c.ICoreWebView2NavigationCompletedEventHandlerVtbl, &c.IID_ICoreWebView2NavigationCompletedEventHandler, onArrival);
 const Titles = wv.Handler(c.ICoreWebView2DocumentTitleChangedEventHandler, c.ICoreWebView2DocumentTitleChangedEventHandlerVtbl, &c.IID_ICoreWebView2DocumentTitleChangedEventHandler, onTitle);
 const CloseRequests = wv.Handler(c.ICoreWebView2WindowCloseRequestedEventHandler, c.ICoreWebView2WindowCloseRequestedEventHandlerVtbl, &c.IID_ICoreWebView2WindowCloseRequestedEventHandler, onCloseRequest);
 const Failures = wv.Handler(c.ICoreWebView2ProcessFailedEventHandler, c.ICoreWebView2ProcessFailedEventHandlerVtbl, &c.IID_ICoreWebView2ProcessFailedEventHandler, onProcessFailed);

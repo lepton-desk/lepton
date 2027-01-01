@@ -11,6 +11,9 @@ Add-Type -Name I -Namespace W -MemberDefinition @'
 [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint f, System.UIntPtr e);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[StructLayout(LayoutKind.Sequential)] public struct GUITHREADINFO { public int cbSize; public int flags; public System.IntPtr active, focus, capture, menuOwner, moveSize, caret; public RECT rcCaret; }
+[DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
 [DllImport("user32.dll")] public static extern bool IsZoomed(System.IntPtr h);
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int s);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, out RECT r);
@@ -83,6 +86,17 @@ function TitleOf([System.IntPtr]$h) { $s = New-Object System.Text.StringBuilder 
 function WindowRect([System.IntPtr]$h) { $r = New-Object W.I+RECT; [void][W.I]::GetWindowRect($h, [ref]$r); return $r }
 function ClientOrigin([System.IntPtr]$h) { $o = New-Object W.I+POINT; [void][W.I]::ClientToScreen($h, [ref]$o); return $o }
 function Front([System.IntPtr]$h) { [void][W.I]::SetForegroundWindow($h); Start-Sleep -Milliseconds 300 }
+# Which window is in front and which has the keyboard, by class: Windows may refuse
+# `SetForegroundWindow`, and a key then goes elsewhere.
+function ClassOf([System.IntPtr]$h) { $s = New-Object System.Text.StringBuilder 256; [void][W.I]::GetClassNameW($h, $s, 256); return $s.ToString() }
+function Keyboard([System.IntPtr]$h) {
+  $front = [W.I]::GetForegroundWindow()
+  $info = New-Object W.I+GUITHREADINFO
+  $info.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf([type][W.I+GUITHREADINFO])
+  # Thread 0: the one in front.
+  [void][W.I]::GetGUIThreadInfo(0, [ref]$info)
+  return "ours in front: $($front -eq $h) ('$(ClassOf $front)'); keyboard at '$(ClassOf $info.focus)'"
+}
 function Click([int]$x, [int]$y) {
   Point $x $y; Start-Sleep -Milliseconds 100
   Mouse $MOUSE_LEFT_DOWN; Start-Sleep -Milliseconds 50; Mouse $MOUSE_LEFT_UP

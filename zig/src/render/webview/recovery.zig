@@ -4,8 +4,9 @@
 //! The page is opened again. One that ends over and over is not: after `limit` times in
 //! `within_ms` the window shows a page of the core's own that says so, with a link that
 //! starts afresh and one that closes the application (a window without a title bar has no
-//! other button; the page's own are gone). What the page had entrusted to the core comes back with `app.keep`
-//! (`kept.zig`). `window.recover: false` leaves it all to the engine, as before.
+//! other button; the page's own are gone). What the page had entrusted to the core comes back
+//! with `app.keep` (`kept.zig`). `window.recover: false` leaves it all to the engine, as
+//! before.
 //!
 //! This file is the rule and the page; each engine's view hears of the end its own way
 //! and does the reopening.

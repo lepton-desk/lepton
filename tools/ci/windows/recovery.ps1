@@ -44,6 +44,15 @@ function Recovery {
   [void](Facts "stopped")
   if ($stopped) { Say "ok   ended $i times more: the window says so instead (stopped.png)" } else { Fail "stopped page" "title '$(Title)'"; return }
   # Its link has the focus.
-  Front (Handle); Key $VK_RETURN
-  if (Until { (Title) -eq "ci kept often" } 20) { Say "ok   Enter on Try again opened the page, with what it kept" } else { Fail "try again" "title '$(Title)'" }
+  Say "before Front: $(Keyboard (Handle))"
+  Front (Handle)
+  Say "before Enter: $(Keyboard (Handle))"
+  Key $VK_RETURN
+  if (Until { (Title) -eq "ci kept often" } 10) { Say "ok   Enter on Try again opened the page, with what it kept"; return }
+  Fail "try again" "title '$(Title)'; $(Keyboard (Handle))"
+  [void](Facts "after-enter")
+  # Is it the keyboard or the link? A click on the link, where stopped.png shows it.
+  $origin = ClientOrigin (Handle); $size = ClientSize (Handle)
+  Click ($origin.X + [int]($size.Right / 2) - 135) ($origin.Y + [int]($size.Bottom / 2) + 20)
+  if (Until { (Title) -eq "ci kept often" } 10) { Say "     a click on it does open the page: the keyboard is what fails" } else { Say "     a click on it does not either: title '$(Title)'" }
 }
