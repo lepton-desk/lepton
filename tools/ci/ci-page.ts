@@ -6,14 +6,30 @@
 // - a 32 px bar along the top is the page's own title bar (`dragRegion`): a press moves
 //   the window, a double click maximizes or restores it, and its three buttons
 //   (`windowControls`) minimize, maximize and restore, and close;
+// - `leptonci://taskbar/<state>` shows that state on the taskbar button (`setTaskbar`);
 // - a right click opens the system's menu (`popupMenu`); the choice goes into the title.
 import { onOpened } from "@lepton-desk/api/app";
-import { dragRegion, type MenuItem, popupMenu, windowControls } from "@lepton-desk/api/window";
+import {
+  dragRegion,
+  type MenuItem,
+  popupMenu,
+  setTaskbar,
+  type TaskbarState,
+  windowControls,
+} from "@lepton-desk/api/window";
 
 const colours: Record<string, string> = {
   gold: "#ffd700",
   dark: "rgb(27 29 28)",
   light: "#ffffff",
+};
+
+const taskbar: Record<string, TaskbarState> = {
+  none: {},
+  count: { count: 3 },
+  both: { count: 3, progress: 0.4 },
+  many: { count: 120 },
+  busy: { progress: "busy" },
 };
 
 function themeColor(): HTMLMetaElement {
@@ -27,6 +43,19 @@ function themeColor(): HTMLMetaElement {
 
 void onOpened((args) => {
   for (const arg of args) {
+    const shown = /^leptonci:\/\/taskbar\/([a-z]+)/.exec(arg)?.[1];
+    const state = shown === undefined ? undefined : taskbar[shown];
+    if (state !== undefined) {
+      setTaskbar(state).then(
+        () => {
+          document.title = `ci taskbar ${shown}`;
+        },
+        (error: unknown) => {
+          document.title = `ci taskbar error ${error instanceof Error ? error.message : String(error)}`;
+        },
+      );
+      continue;
+    }
     const name = /^leptonci:\/\/theme\/([a-z]+)/.exec(arg)?.[1];
     const colour = name === undefined ? undefined : colours[name];
     if (colour === undefined) continue;

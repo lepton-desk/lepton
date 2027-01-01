@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out, [switch]$Frameless)
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out, [switch]$Frameless, [switch]$RestartExplorer)
 # Opens the app and measures it from outside, with real input (input.ps1); the page
 # (ci-page.ts) writes what it saw into the window's title. Every line also goes to
 # $Out\report.txt; a mismatch is a failure (exit 1).
@@ -7,6 +7,8 @@ param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out, [s
 #   theme-color. DWM's dark flag everywhere; on build 22000+ (Windows 11, Server 2025)
 #   the colour DWM draws, read from the screen.
 # - The native menu: a right click, then Down Down Enter (9) and Esc (none).
+# - The taskbar button (taskbar.ps1): the count's badge, the progress, both gone again;
+#   -RestartExplorer: and back by itself after Explorer restarts.
 # - The page's own bar: a double click maximizes and restores, a press moves the window,
 #   a press on the content does not.
 # - The three title bar buttons, clicked: minimize, maximize, restore, then close (exit 0)
@@ -19,6 +21,7 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $report = Join-Path $Out "report.txt"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $here "input.ps1")
+. (Join-Path $here "taskbar.ps1")
 $name = [System.IO.Path]::GetFileNameWithoutExtension($Exe)
 $failures = New-Object System.Collections.Generic.List[string]
 function Say([string]$line) { Write-Host $line; Add-Content -Path $report -Value $line -Encoding utf8 }
@@ -77,6 +80,56 @@ function Menu {
   Key $VK_ESCAPE
   if (Until { (Title) -eq "ci menu none" } 5) { Say "ok   Esc chose nothing" } else { Fail "menu dismissed" "title '$(Title)'" }
   if (Until { -not (MenuShown) } 3) { Say "ok   the menu closed" } else { Fail "menu" "still on screen after Esc" }
+}
+
+# Asks the page for `state` and reads the taskbar once it is drawn.
+function Shown([string]$state, [string]$label = $state) {
+  Hand "leptonci://taskbar/$state"
+  if (-not (Until { (Title) -eq "ci taskbar $state" } 15)) { Fail "taskbar $label" "title '$(Title)'" }
+  Start-Sleep -Milliseconds 1500
+  return TaskbarPixels (Join-Path $Out "taskbar-$label.png")
+}
+function Taskbar {
+  $empty = Shown "none"
+  if (-not $empty) { Fail "taskbar" "this desktop shows no taskbar"; return }
+  Say "taskbar $($empty.Width)x$($empty.Height)"
+  $was = [W.T]::Badge($empty.Bytes, $empty.Width)[0]
+  $count = Shown "count"
+  $red = [W.T]::Badge($count.Bytes, $count.Width)
+  if ($red[0] -ge $was + 40) { Say "ok   count: a badge on the taskbar, $($red[0]) red pixels ($was before) at x $($red[1])" } else { Fail "taskbar count" "$($red[0]) red pixels, $was before"; return }
+  $near = @(($red[1] - 50), ($red[1] + 50))
+  # The same count with a progress: what differs around the badge is the progress.
+  $still = TaskbarPixels (Join-Path $Out "taskbar-count-again.png")
+  $noise = [W.T]::Changed($count.Bytes, $still.Bytes, $count.Width, $near[0], $near[1])
+  $both = Shown "both"
+  $changed = [W.T]::Changed($still.Bytes, $both.Bytes, $count.Width, $near[0], $near[1])
+  if ($changed -ge $noise + 20) { Say "ok   progress: $changed pixels changed around the button ($noise on its own)" } else { Fail "taskbar progress" "$changed pixels changed, $noise on its own" }
+  $many = Shown "many"
+  $red = [W.T]::Badge($many.Bytes, $many.Width)[0]
+  if ($red -ge $was + 40) { Say "ok   99+: $red red pixels" } else { Fail "taskbar 99+" "$red red pixels" }
+  [void](Shown "busy")
+  $gone = Shown "none" "cleared"
+  $red = [W.T]::Badge($gone.Bytes, $gone.Width)[0]
+  if ($red -le $was + 4) { Say "ok   cleared: $red red pixels" } else { Fail "taskbar cleared" "$red red pixels left, $was before" }
+}
+function TaskbarAfterExplorer {
+  $before = Shown "none" "before-restart"
+  $was = [W.T]::Badge($before.Bytes, $before.Width)[0]
+  [void](Shown "count" "before-restart-count")
+  $old = [W.I]::FindWindowW("Shell_TrayWnd", $null)
+  Stop-Process -Name explorer -Force
+  # Windows starts it again by itself; asked for when it did not.
+  if (-not (Until { $now = [W.I]::FindWindowW("Shell_TrayWnd", $null); $now -ne [System.IntPtr]::Zero -and $now -ne $old } 15)) {
+    Say "note: Explorer did not come back by itself; started"
+    Start-Process explorer.exe
+  }
+  $script:red = 0
+  $back = Until {
+    $now = TaskbarPixels (Join-Path $Out "taskbar-after-restart.png")
+    if ($now) { $script:red = [W.T]::Badge($now.Bytes, $now.Width)[0] }
+    $script:red -ge $was + 40
+  } 40
+  if ($back) { Say "ok   Explorer restarted: the badge came back, $($script:red) red pixels" } else { Fail "taskbar after Explorer" "$($script:red) red pixels, $was without a badge" }
 }
 
 function Bar {
@@ -192,6 +245,7 @@ if ($Frameless) {
   if ($colours) { Expect $dark "title bar pixel:" "rgb(27, 29, 28)" "rgb(27 29 28): the title bar is that colour" }
   if (-not $colours) { Say "build $build < 22000: Windows 10 has no caption colour; only dark/light is checked" }
   Menu
+  Taskbar
 }
 Bar
 if ($Frameless) {
@@ -204,6 +258,7 @@ if ($Frameless) {
   Trio "the system's" $system
 }
 [void](Facts "after-input")
+if ($RestartExplorer) { TaskbarAfterExplorer }
 
 # The last button: close, the system's or the page's, with a real click.
 $closer = if ($Frameless) { $page } else { $system }

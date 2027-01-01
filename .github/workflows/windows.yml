@@ -79,7 +79,7 @@ jobs:
             const config = JSON.parse(fs.readFileSync("lepton.config.json", "utf8"));
             config.deepLinks = ["leptonci"];
             config.bundle = { targets: ["zip", "msi", "setup"] };
-            config.permissions = [...config.permissions, "window.start_drag", "window.menu", "window.maximize", "window.unmaximize", "window.state", "window.minimize", "window.close"];
+            config.permissions = [...config.permissions, "window.start_drag", "window.menu", "window.taskbar", "window.maximize", "window.unmaximize", "window.state", "window.minimize", "window.close"];
             fs.writeFileSync("lepton.config.json", JSON.stringify(config, null, 2));
           '
           cp "$GITHUB_WORKSPACE/tools/ci/ci-page.ts" src/
@@ -192,7 +192,7 @@ jobs:
           $config | Add-Member -NotePropertyName deepLinks -NotePropertyValue @("leptonci") -Force
           $config | Add-Member -NotePropertyName bundle -NotePropertyValue ([pscustomobject]@{ targets = @("zip", "msi", "setup") }) -Force
           # ci-page.ts moves the window from its own bar and opens the system's menu.
-          $config.permissions = @($config.permissions) + @("window.start_drag", "window.menu", "window.maximize", "window.unmaximize", "window.state", "window.minimize", "window.close")
+          $config.permissions = @($config.permissions) + @("window.start_drag", "window.menu", "window.taskbar", "window.maximize", "window.unmaximize", "window.state", "window.minimize", "window.close")
           $config | ConvertTo-Json -Depth 20 | Set-Content lepton.config.json -Encoding utf8NoBOM
           # What measure.ps1 drives: the theme by deep link, the page's bar, the menu.
           Copy-Item "$env:GITHUB_WORKSPACE\tools\ci\ci-page.ts" src/
@@ -215,7 +215,7 @@ jobs:
       - name: Window
         run: |
           $exe = (Get-ChildItem "$env:RUNNER_TEMP\ci-app\src-lepton\zig-out\bin\*.exe" | Select-Object -First 1).FullName
-          ./tools/ci/windows/measure.ps1 -Exe $exe -Out "$env:RUNNER_TEMP\report\window"
+          ./tools/ci/windows/measure.ps1 -Exe $exe -Out "$env:RUNNER_TEMP\report\window" -RestartExplorer
 
       # Each check runs even when one before it failed; the job still fails.
       - name: Package, install, remove
