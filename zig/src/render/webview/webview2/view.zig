@@ -136,6 +136,8 @@ pub const View = struct {
     recovery: recovery.Recovery = .{},
     /// The page being opened takes over from one that ended: it gets the keyboard too.
     refocus: bool = false,
+    /// That page has loaded.
+    arrived: bool = false,
     /// The address the application starts at, for a new engine that has no page to reload.
     home: [1024]u8 = undefined,
     home_len: usize = 0,
@@ -365,6 +367,7 @@ pub const View = struct {
         if (self.bridge.recorder) |*recorder| recorder.close();
         request.forgetTimeout(&reopen, self);
         request.forgetTimeout(&restart, self);
+        request.forgetTimeout(&handKeyboard, self);
         self.engine().release();
         _ = c.DestroyWindow(self.window);
         self.* = undefined;
@@ -381,7 +384,7 @@ pub const View = struct {
         const self: *View = @ptrCast(@alignCast(data orelse return 0));
         if (self.closed) return 0;
         self.setFullscreen(false);
-        self.refocus = true;
+        self.takeOver();
         switch (self.recovery.decide("the page's process")) {
             .reopen => _ = self.webview.lpVtbl.*.Reload.?(self.webview),
             .stop => {
@@ -389,6 +392,23 @@ pub const View = struct {
                 self.navigate(recovery.stoppedAddress(&address) catch return 0);
             },
         }
+        return 0;
+    }
+
+    fn takeOver(self: *View) void {
+        self.refocus = true;
+        self.arrived = false;
+    }
+
+    /// Gives the page that took over the keyboard, once it is there and the window in front.
+    fn handKeyboard(data: ?*anyopaque) callconv(.c) c_int {
+        const self: *View = @ptrCast(@alignCast(data orelse return 0));
+        if (self.closed or !self.refocus or !self.arrived) return 0;
+        if (c.GetForegroundWindow() != self.window) return 0;
+        self.refocus = false;
+        // From the engine's own window to ours first, or `MoveFocus` finds nothing to move.
+        _ = c.SetFocus(self.window);
+        onFocused(self);
         return 0;
     }
 
@@ -400,7 +420,7 @@ pub const View = struct {
         if (self.closed) return 0;
         self.setFullscreen(false);
         popup.closeAll();
-        self.refocus = true;
+        self.takeOver();
         var buffer: [256]u8 = undefined;
         const address: []const u8 = switch (self.recovery.decide("the engine's process")) {
             .reopen => self.home[0..self.home_len],
@@ -538,6 +558,12 @@ pub const View = struct {
     fn onFocused(context: *anyopaque) void {
         const self: *View = @ptrCast(@alignCast(context));
         _ = self.controller.lpVtbl.*.MoveFocus.?(self.controller, c.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        // A page that took over while the window was behind others: in here, while Windows
+        // is still bringing the window to the front, that moves the focus to the engine's
+        // window but no key reaches the page (measured in CI). Once more after it.
+        if (!self.refocus) return;
+        request.forgetTimeout(&handKeyboard, self);
+        request.timeoutOnce(50, &handKeyboard, self);
     }
 
     /// The page's element went fullscreen or back: the window follows, borderless over
@@ -609,12 +635,8 @@ fn onTitle(this: [*c]c.ICoreWebView2DocumentTitleChangedEventHandler, _: [*c]c.I
 /// others takes it when it comes to the front, not before.
 fn onArrival(this: [*c]c.ICoreWebView2NavigationCompletedEventHandler, _: [*c]c.ICoreWebView2, _: [*c]c.ICoreWebView2NavigationCompletedEventArgs) callconv(.winapi) c.HRESULT {
     const self = viewOf("arrivals", this);
-    if (!self.refocus) return c.S_OK;
-    self.refocus = false;
-    if (c.GetForegroundWindow() != self.window) return c.S_OK;
-    // From the engine's old window to ours first, or `MoveFocus` finds nothing to move.
-    _ = c.SetFocus(self.window);
-    View.onFocused(self);
+    self.arrived = true;
+    _ = View.handKeyboard(self);
     return c.S_OK;
 }
 

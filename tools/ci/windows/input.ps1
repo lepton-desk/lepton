@@ -54,7 +54,7 @@ public static System.IntPtr WindowOf(uint pid, string cls) {
 
 $MOUSE_MOVE = 0x1; $MOUSE_LEFT_DOWN = 0x2; $MOUSE_LEFT_UP = 0x4; $MOUSE_RIGHT_DOWN = 0x8; $MOUSE_RIGHT_UP = 0x10
 $MOUSE_ABSOLUTE = 0x8000
-$VK_DOWN = 0x28; $VK_RETURN = 0x0D; $VK_ESCAPE = 0x1B
+$VK_DOWN = 0x28; $VK_RETURN = 0x0D; $VK_ESCAPE = 0x1B; $VK_K = 0x4B
 
 # One mouse event. With MOUSEEVENTF_ABSOLUTE, dx/dy are 0..65535 across the primary
 # monitor (MOUSEINPUT's reference).

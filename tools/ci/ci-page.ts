@@ -9,6 +9,7 @@
 // - `leptonci://taskbar/<state>` shows that state on the taskbar button (`setTaskbar`);
 // - `leptonci://keep/<word>` entrusts the word to the core (`keep`); a page that finds one
 //   when it starts (`kept`) — opened again after its process was ended — names it;
+// - the key k names itself in the title: the keyboard reached the page.
 // - a right click opens the system's menu (`popupMenu`); the choice goes into the title.
 import { keep, kept, onOpened } from "@lepton-desk/api/app";
 import {
@@ -112,6 +113,10 @@ const items: readonly MenuItem[] = [
   { id: 9, label: "Nine" },
   { id: 11, label: "Eleven", disabled: true },
 ];
+
+addEventListener("keydown", (event) => {
+  if (event.key === "k") document.title = "ci key k";
+});
 
 addEventListener("contextmenu", (event) => {
   event.preventDefault();

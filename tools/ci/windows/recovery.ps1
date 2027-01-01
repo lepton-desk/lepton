@@ -17,18 +17,32 @@ function Keep([string]$word) {
   Fail "keep $word" "title '$(Title)'"
   return $false
 }
+# Another window in front: the desktop, which is always there.
+function Behind {
+  Front ([W.I]::FindWindowW("Progman", $null))
+  if ([W.I]::GetForegroundWindow() -eq (Handle)) { Say "     the window stayed in front: $(Keyboard (Handle))" }
+}
+# The window comes to the front again and a key reaches its page.
+function KeyReaches([string]$when) {
+  Front (Handle); Key $VK_K
+  if (Until { (Title) -eq "ci key k" } 5) { Say "ok   ${when}: a key reached the page" } else { Fail "key, $when" "title '$(Title)'; $(Keyboard (Handle))" }
+}
 function Recovery {
+  Behind; KeyReaches "brought to the front"
   if (-not (Keep "page")) { return }
+  Behind
   $ended = @(PageProcesses)
   if (-not $ended.Count) { Fail "recovery" "no page process found"; return }
   End $ended
   if (Until { (Title) -eq "ci kept page" } 20) { Say "ok   the page's process ended: opened again with what it kept" } else { Fail "page process ended" "title '$(Title)'"; return }
   [void](Facts "after-page-process")
+  KeyReaches "the page ended behind another window"
 
   if (-not (Keep "engine")) { return }
   End (EngineProcess)
   if (Until { (Title) -eq "ci kept engine" } 45) { Say "ok   the engine's process ended: a new one in the same window, with what was kept" } else { Fail "engine process ended" "title '$(Title)'"; return }
   [void](Facts "after-engine-process")
+  KeyReaches "the engine ended"
 
   # Again and again: the third or so within a minute stops it, and the window says so.
   if (-not (Keep "often")) { return }
