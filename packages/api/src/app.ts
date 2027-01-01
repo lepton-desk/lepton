@@ -10,6 +10,9 @@
  * `lepton.config.json` (a new project lists it; a recording keeps its bytes masked). A
  * scheme the application opens is listed under `deepLinks`.
  *
+ * {@link keep} entrusts unfinished work to the core and {@link kept} gives it back after
+ * the page ended by itself and was opened again; both need `app.keep` under `permissions`.
+ *
  * Who the application is — its name, version and identifier — is {@link info}.
  *
  * @module
@@ -18,6 +21,7 @@
 import { invoke } from "./core.ts";
 import { listen, type UnlistenFn } from "./event.ts";
 import { identity } from "./identity.ts";
+import { decodeKept, encodeKept } from "./payloads.ts";
 
 /** Who the application is, from `lepton.config.json`. */
 export interface AppInfo {
@@ -69,4 +73,28 @@ export async function onOpened(handler: (args: string[]) => void): Promise<Unlis
       () => undefined,
     );
   });
+}
+
+/**
+ * Entrusts `state` — a draft, an open document's name, a scroll position — to the core,
+ * in place of what was kept before. It outlives this page: when the process that draws it
+ * ends by itself, the core opens the page again and {@link kept} gives the state back. A
+ * reload leaves it too. It stays in the application's memory, never on disk, and is gone
+ * when the application ends.
+ *
+ * `state` is anything JSON can hold, up to 60 KB of it; `undefined` forgets what was kept.
+ * Throws `TypeError` for a value JSON has no form for and `RangeError` for a larger one.
+ * Needs `app.keep` under `permissions`.
+ */
+export async function keep(state: unknown): Promise<void> {
+  await invoke("app.keep", encodeKept(state));
+}
+
+/**
+ * What {@link keep} was last given in this run of the application, or `undefined`. The
+ * type is the caller's word for it: a page loaded from a newer dev build may find what the
+ * older one kept.
+ */
+export async function kept<T = unknown>(): Promise<T | undefined> {
+  return decodeKept(await invoke("app.keep")) as T | undefined;
 }

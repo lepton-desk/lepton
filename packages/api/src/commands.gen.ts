@@ -16,6 +16,7 @@ export interface BuiltinCommands {
   "window.menu": true;
   "window.title": true;
   "window.taskbar": true;
+  "app.keep": true;
 }
 
 /** The events the core itself emits. */

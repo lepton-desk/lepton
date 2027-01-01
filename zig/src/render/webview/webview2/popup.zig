@@ -12,7 +12,9 @@ const wv = @import("c.zig");
 const c = wv.c;
 const window = @import("../../../window/windows/window.zig");
 const request = @import("request.zig");
-const View = @import("view.zig").View;
+const view_mod = @import("view.zig");
+const View = view_mod.View;
+const recovery = @import("../recovery.zig");
 const permissions = @import("permissions.zig");
 const downloads = @import("downloads.zig");
 
@@ -29,6 +31,8 @@ const Popup = struct {
     resources: c.ICoreWebView2WebResourceRequestedEventHandler = Resources.make(),
     titles: c.ICoreWebView2DocumentTitleChangedEventHandler = Titles.make(),
     closes: c.ICoreWebView2WindowCloseRequestedEventHandler = Closes.make(),
+    failures: c.ICoreWebView2ProcessFailedEventHandler = Failures.make(),
+    recovery: recovery.Recovery = .{},
     script_added: c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler = ScriptAdded.make(),
 };
 var popups: [4]Popup = @splat(.{});
@@ -98,6 +102,7 @@ fn onCreated(
     _ = core.*.lpVtbl.*.add_WebResourceRequested.?(core, &slot.resources, &token);
     _ = core.*.lpVtbl.*.add_DocumentTitleChanged.?(core, &slot.titles, &token);
     _ = core.*.lpVtbl.*.add_WindowCloseRequested.?(core, &slot.closes, &token);
+    if (recovery.enabled) _ = core.*.lpVtbl.*.add_ProcessFailed.?(core, &slot.failures, &token);
     // The same rule as the main window: a popup that navigates off the application's own
     // pages is stopped and the address goes to the browser. Without it `window.open` of
     // `about:blank` could then be sent anywhere (audit, 2026-10-20). The handler reads only
@@ -139,6 +144,7 @@ fn fit(slot: *Popup) void {
 
 fn close(slot: *Popup) void {
     finishRequest(slot);
+    request.forgetTimeout(&reopen, slot);
     if (slot.controller) |controller| {
         _ = controller.lpVtbl.*.Close.?(controller);
         _ = controller.lpVtbl.*.Release.?(controller);
@@ -194,6 +200,25 @@ fn onTitle(this: [*c]c.ICoreWebView2DocumentTitleChangedEventHandler, sender: [*
     return c.S_OK;
 }
 
+/// This window's page process ended by itself: opened again like the main window's, and
+/// closed once that happened too often. The browser process is the main view's to restart.
+fn onProcessFailed(this: [*c]c.ICoreWebView2ProcessFailedEventHandler, _: [*c]c.ICoreWebView2, args: [*c]c.ICoreWebView2ProcessFailedEventArgs) callconv(.winapi) c.HRESULT {
+    if (view_mod.failedKind(args) == c.COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
+        request.timeoutOnce(50, &reopen, slotOf("failures", this));
+    }
+    return c.S_OK;
+}
+
+fn reopen(data: ?*anyopaque) callconv(.c) c_int {
+    const slot: *Popup = @ptrCast(@alignCast(data orelse return 0));
+    const core = slot.webview orelse return 0;
+    switch (slot.recovery.decide("an opened window's process")) {
+        .reopen => _ = core.lpVtbl.*.Reload.?(core),
+        .stop => close(slot),
+    }
+    return 0;
+}
+
 fn onCloseRequest(this: [*c]c.ICoreWebView2WindowCloseRequestedEventHandler, _: [*c]c.ICoreWebView2, _: [*c]c.IUnknown) callconv(.winapi) c.HRESULT {
     close(slotOf("closes", this));
     return c.S_OK;
@@ -202,5 +227,6 @@ fn onCloseRequest(this: [*c]c.ICoreWebView2WindowCloseRequestedEventHandler, _: 
 const Created = wv.Handler(c.ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, c.ICoreWebView2CreateCoreWebView2ControllerCompletedHandlerVtbl, &c.IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, onCreated);
 const Resources = wv.Handler(c.ICoreWebView2WebResourceRequestedEventHandler, c.ICoreWebView2WebResourceRequestedEventHandlerVtbl, &c.IID_ICoreWebView2WebResourceRequestedEventHandler, onResource);
 const Titles = wv.Handler(c.ICoreWebView2DocumentTitleChangedEventHandler, c.ICoreWebView2DocumentTitleChangedEventHandlerVtbl, &c.IID_ICoreWebView2DocumentTitleChangedEventHandler, onTitle);
+const Failures = wv.Handler(c.ICoreWebView2ProcessFailedEventHandler, c.ICoreWebView2ProcessFailedEventHandlerVtbl, &c.IID_ICoreWebView2ProcessFailedEventHandler, onProcessFailed);
 const Closes = wv.Handler(c.ICoreWebView2WindowCloseRequestedEventHandler, c.ICoreWebView2WindowCloseRequestedEventHandlerVtbl, &c.IID_ICoreWebView2WindowCloseRequestedEventHandler, onCloseRequest);
 const ScriptAdded = wv.Handler(c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, c.ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerVtbl, &c.IID_ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, onScriptAdded);

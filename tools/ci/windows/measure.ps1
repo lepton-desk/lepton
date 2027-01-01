@@ -9,6 +9,8 @@ param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out, [s
 # - The native menu: a right click, then Down Down Enter (9) and Esc (none).
 # - The taskbar button (taskbar.ps1): the count's badge, the progress, both gone again;
 #   -RestartExplorer: and back by itself after Explorer restarts.
+# - -RestartExplorer and -Frameless: the page's process, then the engine's, ended from
+#   outside (recovery.ps1) — the window comes back; ended over and over, it says so.
 # - The page's own bar: a double click maximizes and restores, a press moves the window,
 #   a press on the content does not.
 # - The three title bar buttons, clicked: minimize, maximize, restore, then close (exit 0)
@@ -22,6 +24,7 @@ $report = Join-Path $Out "report.txt"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $here "input.ps1")
 . (Join-Path $here "taskbar.ps1")
+. (Join-Path $here "recovery.ps1")
 $name = [System.IO.Path]::GetFileNameWithoutExtension($Exe)
 $failures = New-Object System.Collections.Generic.List[string]
 function Say([string]$line) { Write-Host $line; Add-Content -Path $report -Value $line -Encoding utf8 }
@@ -259,6 +262,7 @@ if ($Frameless) {
 }
 [void](Facts "after-input")
 if ($RestartExplorer) { TaskbarAfterExplorer }
+if ($RestartExplorer -or $Frameless) { Recovery }
 
 # The last button: close, the system's or the page's, with a real click.
 $closer = if ($Frameless) { $page } else { $system }

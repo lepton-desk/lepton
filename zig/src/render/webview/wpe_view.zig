@@ -45,6 +45,7 @@ const bridge_mod = @import("bridge.zig");
 const invoke = @import("invoke.zig");
 const events = @import("events.zig");
 const transport = @import("transport.zig");
+const recovery = @import("recovery.zig");
 
 pub const Error = error{
     /// The build found no WPE, so this module was compiled without an engine.
@@ -208,6 +209,8 @@ pub fn useApplicationDirectories(identifier: []const u8) bool {
 
 /// `void g_set_prgname(const gchar *)` — glib/gutils.h; GLib keeps its own copy.
 const e_set_prgname = @extern(*const fn (?[*:0]const u8) callconv(.c) void, .{ .name = "g_set_prgname" });
+/// `void webkit_web_view_reload(WebKitWebView *)`.
+const e_web_view_reload = @extern(*const fn (?*anyopaque) callconv(.c) void, .{ .name = "webkit_web_view_reload" });
 const e_get_prgname = @extern(*const fn () callconv(.c) ?[*:0]const u8, .{ .name = "g_get_prgname" });
 
 /// Names the program `identifier` for GLib before the engine first asks. WPE's window
@@ -268,6 +271,9 @@ pub const View = struct {
     title: [256]u8 = @splat(0),
     title_len: usize = 0,
     title_watched: bool = false,
+
+    /// How often the page's process ended by itself lately (`recovery.zig`).
+    recovery: recovery.Recovery = .{},
 
     /// Opens a view on whichever engine ABI this build detected.
     ///
@@ -379,6 +385,7 @@ pub const View = struct {
         // The window the page's `window.*` commands act on, and the two changes it is
         // told about as events. `self` is the pointer GLib keeps, as in `watchClose`.
         self.bridge.window = .{ .context = self, .act = &windowAct, .state = &windowState, .permission = &@import("permissions.zig").answer, .taskbar = &windowTaskbar };
+        if (recovery.enabled) _ = e_signal_connect(@ptrCast(self.web_view), "web-process-terminated", @ptrCast(&onProcessEnded), self, null, 0);
         _ = e_signal_connect(@ptrCast(self.view), "toplevel-state-changed", @ptrCast(&onToplevelState), self, null, 0);
         _ = e_signal_connect(@ptrCast(self.view), "resized", @ptrCast(&onResized), self, null, 0);
         // Every input event passes here before WebKit's: a press marks the user acting.
@@ -399,6 +406,27 @@ pub const View = struct {
             .maximize => e_toplevel_maximize(toplevel),
             .unmaximize => e_toplevel_unmaximize(toplevel),
         } != 0;
+    }
+
+    /// `WebKitWebView::web-process-terminated`. Reopened from the loop, not in here: the
+    /// engine is still taking the dead process down.
+    fn onProcessEnded(_: ?*anyopaque, reason: c_uint, data: ?*anyopaque) callconv(.c) void {
+        // WEBKIT_WEB_PROCESS_TERMINATED_BY_API: asked for, not an accident.
+        if (reason == 2) return;
+        @import("request.zig").timeoutOnce(50, &reopen, data);
+    }
+
+    fn reopen(data: ?*anyopaque) callconv(.c) c_int {
+        const self: *View = @ptrCast(@alignCast(data orelse return 0));
+        if (self.closed) return 0;
+        switch (self.recovery.decide("the page's process")) {
+            .reopen => e_web_view_reload(@ptrCast(self.web_view)),
+            .stop => {
+                var address: [256]u8 = undefined;
+                self.load(recovery.stoppedAddress(&address) catch return 0);
+            },
+        }
+        return 0;
     }
 
     fn windowTaskbar(_: ?*anyopaque, state: @import("taskbar.zig").State) bool {

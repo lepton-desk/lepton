@@ -65,6 +65,8 @@ pub const CoreOptions = struct {
     servo_bundle: ?[]const u8 = null,
     /// `window.contextMenu`: the default right-click menu (`render/webview/context_menu.zig`).
     context_menu: bool = true,
+    /// `window.recover`: a page whose process ended is opened again (`render/webview/recovery.zig`).
+    recover: bool = true,
     /// `wasm.threads`: COOP/COEP on the core's answers and, on WPE, JavaScriptCore's
     /// `SharedArrayBuffer` (`render/webview/wasm_threads.zig`).
     wasm_threads: bool = false,
@@ -356,6 +358,7 @@ pub fn configureCore(b: *std.Build, options: CoreOptions) Configured {
     opts.addOption(bool, "have_webview2", have_webview2);
     opts.addOption(bool, "have_servo", have_servo);
     opts.addOption(bool, "context_menu", options.context_menu);
+    opts.addOption(bool, "recover", options.recover);
     opts.addOption(bool, "wasm_threads", options.wasm_threads);
     opts.addOption(bool, "servo_webgl2", options.servo_webgl2);
     opts.addOption(bool, "wpe_platform_abi", use_platform_abi);

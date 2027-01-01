@@ -83,7 +83,7 @@ jobs:
             });
             edit("lepton.config.json", (config) => {
               config.deepLinks = ["leptonci"];
-              config.permissions = [...new Set([...(config.permissions ?? []), "window.state"])];
+              config.permissions = [...new Set([...(config.permissions ?? []), "window.state", "app.keep"])];
             });
           '
           cp "$GITHUB_WORKSPACE/tools/ci/linux/wpe-page.ts" src/main.ts

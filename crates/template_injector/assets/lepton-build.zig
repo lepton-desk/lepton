@@ -83,6 +83,8 @@ pub fn build(b: *std.Build) !void {
     const frame_rate = b.option(enum { display, unlimited }, "frame-rate", "Native frames: display (default) or unlimited") orelse .display;
     // `window.contextMenu: false`: no default right-click menu (Cut, Copy, Paste, Select All).
     const context_menu = b.option(bool, "context-menu", "Show the default right-click menu (default: true)") orelse true;
+    // `window.recover: false`: a page whose process ended by itself is not opened again.
+    const recover = b.option(bool, "recover", "Open a page again whose process ended (default: true)") orelse true;
     // `wasm.threads: true`: a cross-origin isolated page with SharedArrayBuffer (WebAssembly threads).
     const wasm_threads = b.option(bool, "wasm-threads", "WebAssembly threads in the page (default: false)") orelse false;
     // `servo.webgl2: true`: WebGL 2 in a Servo build's pages (experimental; off in Servo 0.6).
@@ -104,6 +106,7 @@ pub fn build(b: *std.Build) !void {
         .servo_lib = servo_lib,
         .servo_bundle = if (servo_bundle) name else null,
         .context_menu = context_menu,
+        .recover = recover,
         .wasm_threads = wasm_threads,
         .servo_webgl2 = servo_webgl2,
     });

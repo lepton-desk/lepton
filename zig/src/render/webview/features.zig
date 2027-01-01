@@ -14,6 +14,7 @@
 //! not what is missing. A page testing `"gpu" in navigator` would take a path that fails.
 
 const std = @import("std");
+const recovery = @import("recovery.zig");
 const builtin = @import("builtin");
 const build_options = @import("build_options");
 
@@ -47,6 +48,7 @@ const e_view_resized = @extern(*const fn (?*anyopaque, c_int, c_int) callconv(.c
 const e_view_set_visible = @extern(*const fn (?*anyopaque, c_int) callconv(.c) void, .{ .name = "wpe_view_set_visible" });
 const e_view_map = @extern(*const fn (?*anyopaque) callconv(.c) void, .{ .name = "wpe_view_map" });
 const e_view_unmap = @extern(*const fn (?*anyopaque) callconv(.c) void, .{ .name = "wpe_view_unmap" });
+const e_web_view_reload = @extern(*const fn (?*anyopaque) callconv(.c) void, .{ .name = "webkit_web_view_reload" });
 const e_try_close = @extern(*const fn (?*anyopaque) callconv(.c) void, .{ .name = "webkit_web_view_try_close" });
 const e_view_toplevel = @extern(*const fn (?*anyopaque) callconv(.c) ?*anyopaque, .{ .name = "wpe_view_get_toplevel" });
 const e_toplevel_set_title = @extern(*const fn (?*anyopaque, [*:0]const u8) callconv(.c) void, .{ .name = "wpe_toplevel_set_title" });
@@ -156,6 +158,7 @@ fn onCreate(parent: ?*anyopaque, action: ?*anyopaque, _: ?*anyopaque) callconv(.
     _ = e_object_ref(created);
     _ = e_signal_connect(created, "ready-to-show", @ptrCast(&onReadyToShow), parent, null, 0);
     _ = e_signal_connect(created, "close", @ptrCast(&onPopupClose), null, null, 0);
+    if (recovery.enabled) _ = e_signal_connect(created, "web-process-terminated", @ptrCast(&onPopupEnded), null, null, 0);
     _ = e_signal_connect(created, "notify::title", @ptrCast(&onPopupTitle), null, null, 0);
     // The window's own close button: asks the page (`beforeunload`), which then closes it.
     if (e_get_wpe_view(created)) |view| _ = e_signal_connect(view, "closed", @ptrCast(&onPopupClosed), created, null, 0);
@@ -185,6 +188,18 @@ fn onPopupClose(created: ?*anyopaque, _: ?*anyopaque) callconv(.c) void {
     }
     e_object_unref(created);
 }
+
+/// A window the page opened whose process ended: opened again like the main one, and
+/// closed once that happened too often.
+fn onPopupEnded(created: ?*anyopaque, reason: c_uint, _: ?*anyopaque) callconv(.c) void {
+    // WEBKIT_WEB_PROCESS_TERMINATED_BY_API
+    if (reason == 2) return;
+    switch (popup_recovery.decide("an opened window's process")) {
+        .reopen => e_web_view_reload(created),
+        .stop => e_try_close(created),
+    }
+}
+var popup_recovery: recovery.Recovery = .{};
 
 fn onPopupTitle(created: ?*anyopaque, _: ?*anyopaque, _: ?*anyopaque) callconv(.c) void {
     const view = e_get_wpe_view(created) orelse return;

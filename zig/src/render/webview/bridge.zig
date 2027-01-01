@@ -34,6 +34,7 @@ const assets = @import("assets.zig");
 const transport = @import("transport.zig");
 const respond = @import("respond.zig");
 const secret = @import("secret.zig");
+const recovery = @import("recovery.zig");
 const invoke = @import("invoke.zig");
 const events = @import("events.zig");
 const region = @import("region.zig");
@@ -555,6 +556,9 @@ pub const Bridge = struct {
                     self.close_requested = true;
                     const ok = "closing";
                     _ = respond.bytes(request, ok.ptr, ok.len, null, "text/plain", self.origin());
+                } else if (std.mem.eql(u8, name, recovery.stopped_name)) {
+                    const html = recovery.stoppedPage(self.pageOrigin());
+                    _ = respond.bytes(request, html.ptr, html.len, null, "text/html; charset=utf-8", self.origin());
                 } else {
                     respond.refuse(request, "no such path in the core");
                 }

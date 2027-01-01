@@ -7,8 +7,10 @@
 //   the window, a double click maximizes or restores it, and its three buttons
 //   (`windowControls`) minimize, maximize and restore, and close;
 // - `leptonci://taskbar/<state>` shows that state on the taskbar button (`setTaskbar`);
+// - `leptonci://keep/<word>` entrusts the word to the core (`keep`); a page that finds one
+//   when it starts (`kept`) — opened again after its process was ended — names it;
 // - a right click opens the system's menu (`popupMenu`); the choice goes into the title.
-import { onOpened } from "@lepton-desk/api/app";
+import { keep, kept, onOpened } from "@lepton-desk/api/app";
 import {
   dragRegion,
   type MenuItem,
@@ -41,8 +43,24 @@ function themeColor(): HTMLMetaElement {
   return made;
 }
 
+void kept<string>().then(
+  (word) => {
+    if (word !== undefined) document.title = `ci kept ${word}`;
+  },
+  (error: unknown) => {
+    document.title = `ci kept error ${error instanceof Error ? error.message : String(error)}`;
+  },
+);
+
 void onOpened((args) => {
   for (const arg of args) {
+    const word = /^leptonci:\/\/keep\/([a-z]+)/.exec(arg)?.[1];
+    if (word !== undefined) {
+      void keep(word).then(() => {
+        document.title = `ci keep ${word}`;
+      });
+      continue;
+    }
     const shown = /^leptonci:\/\/taskbar\/([a-z]+)/.exec(arg)?.[1];
     const state = shown === undefined ? undefined : taskbar[shown];
     if (state !== undefined) {

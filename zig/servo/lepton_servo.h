@@ -58,7 +58,7 @@ typedef struct LeptonServoSurface {
     float scale;      /* offset 36, device pixels per CSS pixel */
 } LeptonServoSurface;
 
-/* What the bridge tells the core. Any member may be null. 72 bytes. */
+/* What the bridge tells the core. Any member may be null. 80 bytes. */
 typedef struct LeptonServoCallbacks {
     void *context; /* offset 0, passed back to each callback */
     /* offset 8. Any thread: Servo has work; call `lepton_servo_spin` soon. */
@@ -82,6 +82,9 @@ typedef struct LeptonServoCallbacks {
      * `lepton_servo_context_menu_select`. Bits: 1 over a text field, 2 text is selected.
      * Zero (or a null member) shows nothing, and the bridge tells Servo so. */
     int32_t (*context_menu)(void *context, uint32_t flags);
+    /* offset 72. The page's content thread ended by itself (`notify_crashed`); load an
+     * address to go on. Not from inside the callback: it comes during a spin. */
+    void (*crashed)(void *context);
 } LeptonServoCallbacks;
 
 /* The application's directory for cookies, `localStorage`, IndexedDB and caches, before

@@ -122,3 +122,26 @@ export function decodePermissionExpired(event: LeptonEvent): number | undefined 
   const bytes = event.payload;
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true);
 }
+
+/** The largest state `app.keep` takes, in bytes of JSON (`kept.zig`). */
+const maxKept = 60 * 1024;
+
+/** `app.keep`'s argument: 1 and the state as JSON, or 0 to forget (`kept.zig`). */
+export function encodeKept(state: unknown): Uint8Array {
+  if (state === undefined) return new Uint8Array([0]);
+  const text: string | undefined = JSON.stringify(state);
+  if (text === undefined) throw new TypeError("keep() takes what JSON can hold");
+  const json = new TextEncoder().encode(text);
+  if (json.length > maxKept) {
+    throw new RangeError(`keep() takes up to ${maxKept} bytes of JSON, got ${json.length}`);
+  }
+  const bytes = new Uint8Array(json.length + 1);
+  bytes[0] = 1;
+  bytes.set(json, 1);
+  return bytes;
+}
+
+/** `app.keep`'s answer: the JSON kept, or nothing. */
+export function decodeKept(bytes: Uint8Array): unknown {
+  return bytes.length === 0 ? undefined : JSON.parse(new TextDecoder().decode(bytes));
+}

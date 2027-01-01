@@ -3,8 +3,10 @@
 // - `ci ready runs=<n> …` once the core answered, frames were drawn and the storage was
 //   read; `ci failed <what>` instead when one of those did not work;
 // - `ci typed <text>`, `ci click`, `ci size <w>x<h>`, `ci opened <link>` for what the
-//   script then does to the window from outside.
-import { info, onOpened } from "@lepton-desk/api/app";
+//   script then does to the window from outside;
+// - `ci keep <word>` once `leptonci://keep/<word>` was entrusted to the core, which
+//   `ci ready` then names as `kept=<word>` when the page was opened again.
+import { info, keep, kept, onOpened } from "@lepton-desk/api/app";
 import { onResized, state } from "@lepton-desk/api/window";
 
 // One flat colour under everything: the script looks for it in the screenshot.
@@ -51,13 +53,21 @@ async function check(): Promise<string> {
   await onResized(({ width, height }) => {
     document.title = `ci size ${width}x${height}`;
   });
+  const word = await kept<string>();
   await onOpened((args) => {
+    const keeps = args.map((arg) => /^leptonci:\/\/keep\/([a-z]+)/.exec(arg)?.[1]).find(Boolean);
+    if (keeps !== undefined) {
+      void keep(keeps).then(() => {
+        document.title = `ci keep ${keeps}`;
+      });
+      return;
+    }
     document.title = `ci opened ${args.find((arg) => arg.includes("://")) ?? "nothing"}`;
   });
   const frames = await framesInOneSecond();
   if (frames < 5) throw new Error(`${frames} frames in a second`);
   input.focus();
-  return `runs=${runs} frames=${frames} webgl=${webgl()} app=${app.identifier}`;
+  return `runs=${runs} kept=${word ?? "nothing"} frames=${frames} webgl=${webgl()} app=${app.identifier}`;
 }
 
 check().then(

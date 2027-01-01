@@ -34,6 +34,7 @@ const protocol = await invoke("core.protocol"); // u32, little-endian
 | `window.menu` | menu items (`encodeMenu`) | chosen id, `u16` LE, 0 dismissed (Windows, Servo; `failed` on Linux WPE for now) |
 | `window.taskbar` | count and progress (`encodeTaskbar`) | none (Windows, WPE; `failed` under Servo) |
 | `app.args` | none, or an `app.opened` number | arguments, each NUL-ended |
+| `app.keep` | 1 and JSON (`keep`), 0 to forget, or none to read | none, or the JSON kept |
 
 Every command — built-in or the application's own — runs only if it is listed under
 `permissions` in `lepton.config.json`; otherwise it rejects with reason `denied`.
@@ -148,6 +149,16 @@ import { info, launchArgs, onOpened } from "@lepton-desk/api/app";
 const { name, version, identifier } = info(); // from lepton.config.json, no waiting
 const args = await launchArgs(); // needs app.args under permissions
 await onOpened((later) => console.log(later)); // a second start's arguments
+```
+
+When the process that draws the page ends by itself, the core opens the page again. What
+the page entrusted to the core is then still there (needs `app.keep` under `permissions`):
+
+```ts
+import { keep, kept } from "@lepton-desk/api/app";
+const draft = await kept<{ text: string }>(); // undefined on a fresh start
+await keep({ text }); // as the user writes; up to 60 KB of JSON, in memory only
+await keep(undefined); // saved: nothing left to give back
 ```
 
 ## `@lepton-desk/api/download`

@@ -34,6 +34,8 @@ pub trait Host {
     fn title(&self, title: Option<&str>);
     fn console(&self, level: u32, message: &str);
     fn loaded(&self);
+    /// The page's content thread ended by itself.
+    fn crashed(&self);
     /// Whether the view's document may become `url`.
     fn navigation(&self, url: &str) -> bool;
     /// The page's cursor, by its CSS name (`pointer`, `text`, `e-resize`…), which is also
@@ -110,6 +112,12 @@ impl WebViewDelegate for Page {
         } else {
             navigation_request.deny();
         }
+    }
+
+    fn notify_crashed(&self, _webview: WebView, reason: String, _backtrace: Option<String>) {
+        self.host
+            .console(4, &format!("the page's thread ended: {reason}"));
+        self.host.crashed();
     }
 
     fn notify_load_status_changed(&self, _webview: WebView, status: LoadStatus) {

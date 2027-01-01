@@ -25,7 +25,6 @@ const builtin = @import("builtin");
 const wv = @import("c.zig");
 const c = wv.c;
 const W = wv.W;
-const runtime = @import("runtime.zig");
 const window = @import("../../../window/windows/window.zig");
 const taskbar = @import("../../../window/windows/taskbar.zig");
 const taskbar_state_mod = @import("../taskbar.zig");
@@ -43,22 +42,25 @@ const shared_menu = @import("../context_menu.zig");
 const console = @import("console.zig");
 const notifications = @import("notifications.zig");
 const popup = @import("popup.zig");
+const start = @import("start.zig");
+const Engine = start.Engine;
+const recovery = @import("../recovery.zig");
 const chrome_mod = @import("chrome.zig");
 
-pub const Error = error{ OldWindows, NoRuntime, NoWindow, Com, Environment, Controller, Timeout };
+pub const Error = start.Error;
 
 /// The host the page and the core share (`http://lepton.localhost/`).
 pub const host = "lepton.localhost";
-
-/// How long `open` waits for the engine before giving up.
-const start_timeout_ms = 30_000;
 
 // --- the process's engine state ------------------------------------------------------------
 
 var data_directory: [c.MAX_PATH:0]u16 = undefined;
 var data_set = false;
-var version_text: [64]u8 = undefined;
-var version_len: usize = 0;
+
+/// Where the web data goes; null leaves it to WebView2 (beside the program).
+fn dataFolder() ?[*:0]const u16 {
+    return if (data_set) &data_directory else null;
+}
 
 /// Puts this application's web data (storage, cookies, caches) in
 /// `%LOCALAPPDATA%\<identifier>`, the counterpart of `~/.local/share/<identifier>`: every
@@ -96,115 +98,14 @@ pub fn setDataDirectory(path: [*:0]const u8) void {
     data_set = true;
 }
 
-/// "WebView2 <version>", once a view has opened.
-pub fn loadedBackend() ?[]const u8 {
-    if (version_len == 0) return null;
-    return version_text[0..version_len];
-}
-
-/// Dispatches every message waiting; never sleeps. True when there was one.
-pub fn pump() bool {
-    var message: c.MSG = undefined;
-    var any = false;
-    while (c.PeekMessageW(&message, null, 0, 0, c.PM_REMOVE) != 0) {
-        any = true;
-        _ = c.TranslateMessage(&message);
-        _ = c.DispatchMessageW(&message);
-    }
-    return any;
-}
-
-/// Sleeps until a message arrives, dispatches it and whatever else is waiting.
-pub fn pumpBlocking() bool {
-    var message: c.MSG = undefined;
-    if (c.GetMessageW(&message, null, 0, 0) <= 0) return false;
-    _ = c.TranslateMessage(&message);
-    _ = c.DispatchMessageW(&message);
-    _ = pump();
-    return true;
-}
+pub const loadedBackend = start.loadedBackend;
+pub const pump = start.pump;
+pub const pumpBlocking = start.pumpBlocking;
 
 /// Ends `pumpBlocking`'s wait at least every `interval_ms`: a thread timer posts
 /// `WM_TIMER` to this thread's queue. Returns the timer id (0 = refused).
 pub fn wakeEvery(interval_ms: u32) u32 {
     return @truncate(c.SetTimer(null, 0, interval_ms, null));
-}
-
-// --- start-up handlers --------------------------------------------------------------------
-
-const Startup = struct {
-    environment: ?*c.ICoreWebView2Environment = null,
-    controller: ?*c.ICoreWebView2Controller = null,
-    failed: ?c.HRESULT = null,
-    script: ?c.HRESULT = null,
-};
-var startup: Startup = .{};
-
-fn environmentReady(
-    _: [*c]c.ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
-    hr: c.HRESULT,
-    environment: [*c]c.ICoreWebView2Environment,
-) callconv(.winapi) c.HRESULT {
-    if (!wv.ok(hr) or environment == null) {
-        startup.failed = hr;
-        return c.S_OK;
-    }
-    _ = environment.*.lpVtbl.*.AddRef.?(environment);
-    startup.environment = environment;
-    return c.S_OK;
-}
-
-fn controllerReady(
-    _: [*c]c.ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
-    hr: c.HRESULT,
-    controller: [*c]c.ICoreWebView2Controller,
-) callconv(.winapi) c.HRESULT {
-    if (!wv.ok(hr) or controller == null) {
-        startup.failed = hr;
-        return c.S_OK;
-    }
-    _ = controller.*.lpVtbl.*.AddRef.?(controller);
-    startup.controller = controller;
-    return c.S_OK;
-}
-
-const EnvironmentDone = wv.Handler(
-    c.ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
-    c.ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandlerVtbl,
-    &c.IID_ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
-    environmentReady,
-);
-const ControllerDone = wv.Handler(
-    c.ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
-    c.ICoreWebView2CreateCoreWebView2ControllerCompletedHandlerVtbl,
-    &c.IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
-    controllerReady,
-);
-var environment_done = EnvironmentDone.make();
-var controller_done = ControllerDone.make();
-
-/// Runs the message loop until `done` says so, the start-up failed, or time ran out.
-fn waitFor(comptime done: fn () bool) Error!void {
-    const deadline = c.GetTickCount64() + start_timeout_ms;
-    const timer = c.SetTimer(null, 0, 100, null);
-    defer _ = c.KillTimer(null, timer);
-    while (!done()) {
-        if (startup.failed != null) return error.Environment;
-        if (c.GetTickCount64() > deadline) return error.Timeout;
-        if (!pumpBlocking()) return error.Environment;
-    }
-}
-
-fn environmentArrived() bool {
-    return startup.environment != null;
-}
-
-fn controllerArrived() bool {
-    return startup.controller != null;
-}
-
-fn scriptArrived() bool {
-    return startup.script != null;
 }
 
 // --- the view ------------------------------------------------------------------------------
@@ -230,6 +131,12 @@ pub const View = struct {
     /// The ring's size the transport was injected for; 0 before `injectTransport`.
     transport_len: usize = 0,
     last_state: u32 = 0,
+
+    /// How often a process of the page's ended by itself lately (`recovery.zig`).
+    recovery: recovery.Recovery = .{},
+    /// The address the application starts at, for a new engine that has no page to reload.
+    home: [1024]u8 = undefined,
+    home_len: usize = 0,
     /// What the taskbar button shows, kept for when Windows makes the button (again).
     taskbar_state: taskbar_state_mod.State = .{},
     taskbar_ready: bool = false,
@@ -243,6 +150,7 @@ pub const View = struct {
     resources: c.ICoreWebView2WebResourceRequestedEventHandler = Resources.make(),
     titles: c.ICoreWebView2DocumentTitleChangedEventHandler = Titles.make(),
     close_requests: c.ICoreWebView2WindowCloseRequestedEventHandler = CloseRequests.make(),
+    failures: c.ICoreWebView2ProcessFailedEventHandler = Failures.make(),
     new_windows: c.ICoreWebView2NewWindowRequestedEventHandler = NewWindows.make(),
     navigations: c.ICoreWebView2NavigationStartingEventHandler = Navigations.make(),
     fullscreens: c.ICoreWebView2ContainsFullScreenElementChangedEventHandler = Fullscreens.make(),
@@ -270,32 +178,12 @@ pub const View = struct {
         const com = c.CoInitializeEx(null, c.COINIT_APARTMENTTHREADED);
         if (com != c.S_OK and com != c.S_FALSE) return error.Com;
 
-        var dir_buffer: [c.MAX_PATH]u16 = undefined;
-        const dir = runtime.directory(&dir_buffer) orelse return noRuntime();
-        const create = runtime.load(dir) orelse return noRuntime();
-        var version: [96]u8 = undefined;
-        const named = std.fmt.bufPrint(&version_text, "WebView2 {s}", .{runtime.version(dir, &version)}) catch "WebView2";
-        version_len = named.len;
-
         const hwnd = window.open(800, 600) orelse return error.NoWindow;
         errdefer _ = c.DestroyWindow(hwnd);
 
-        startup = .{};
-        const folder: ?[*:0]const u16 = if (data_set) &data_directory else null;
-        if (!wv.ok(create(true, 0, folder, null, &environment_done))) return error.Environment;
-        try waitFor(environmentArrived);
-        const environment = startup.environment.?;
-        errdefer _ = environment.lpVtbl.*.Release.?(environment);
-
-        if (!wv.ok(environment.lpVtbl.*.CreateCoreWebView2Controller.?(environment, hwnd, &controller_done))) return error.Controller;
-        waitFor(controllerArrived) catch return error.Controller;
-        const controller = startup.controller.?;
-        errdefer _ = controller.lpVtbl.*.Release.?(controller);
-
-        var core: [*c]c.ICoreWebView2 = null;
-        if (!wv.ok(controller.lpVtbl.*.get_CoreWebView2.?(controller, &core)) or core == null) return error.Controller;
-        configure(core);
-        return .{ .window = hwnd, .environment = environment, .controller = controller, .webview = core };
+        const started = Engine.start(hwnd, dataFolder()) catch |failure| return if (failure == error.NoRuntime) noRuntime() else failure;
+        configure(started.webview);
+        return .{ .window = hwnd, .environment = started.environment, .controller = started.controller, .webview = started.webview };
     }
 
     /// Developer tools and the browser's own keys (F5, Ctrl+F, Ctrl+P) in Debug builds
@@ -333,6 +221,10 @@ pub const View = struct {
             .taskbar_ready = &onTaskbarReady,
         };
         window.attach(self.window, &self.owner);
+        self.followTheme();
+    }
+
+    fn followTheme(self: *View) void {
         // The title bar takes the page's `theme-color` and `color-scheme` (`chrome.zig`).
         self.chrome.followTheme(self.window, self.webview, &self.bridge);
     }
@@ -346,6 +238,10 @@ pub const View = struct {
     pub fn map(self: *View) void {
         self.own();
         window.show(self.window);
+        self.showController();
+    }
+
+    fn showController(self: *View) void {
         _ = self.controller.lpVtbl.*.put_IsVisible.?(self.controller, c.TRUE);
         self.fitController();
         _ = self.controller.lpVtbl.*.MoveFocus.?(self.controller, c.COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
@@ -363,9 +259,13 @@ pub const View = struct {
         @memcpy(self.title[0..kept.len], kept);
         self.title_len = kept.len;
         self.own();
+        self.followTitle();
+        self.showTitle();
+    }
+
+    fn followTitle(self: *View) void {
         var token: c.EventRegistrationToken = undefined;
         _ = self.webview.lpVtbl.*.add_DocumentTitleChanged.?(self.webview, &self.titles, &token);
-        self.showTitle();
     }
 
     fn showTitle(self: *View) void {
@@ -385,21 +285,27 @@ pub const View = struct {
     /// commands and events to it.
     pub fn startBridge(self: *View) void {
         self.own();
+        self.bridge.recorder = @import("../record.zig").Recorder.fromEnvironment();
+        self.bridge.page_replay = @import("../page_replay.zig").fromEnvironment();
+        if (self.bridge.page_replay) |*script| script.closeWhenDone(&self.bridge.close_requested);
+        self.bridge.window = .{ .context = self, .act = &windowAct, .state = &windowState, .permission = &permissions.answer, .start_drag = &windowDrag, .menu = &windowMenu, .taskbar = &windowTaskbar };
+        self.last_state = self.stateBits();
+        self.listen();
+    }
+
+    /// What this view hears from its engine; again for a new one (`rebuild`).
+    fn listen(self: *View) void {
         _ = self.webview.lpVtbl.*.AddWebResourceRequestedFilter.?(self.webview, View.filter, c.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
         var token: c.EventRegistrationToken = undefined;
         _ = self.webview.lpVtbl.*.add_WebResourceRequested.?(self.webview, &self.resources, &token);
         _ = self.webview.lpVtbl.*.add_NewWindowRequested.?(self.webview, &self.new_windows, &token);
         _ = self.webview.lpVtbl.*.add_NavigationStarting.?(self.webview, &self.navigations, &token);
         _ = self.webview.lpVtbl.*.add_ContainsFullScreenElementChanged.?(self.webview, &self.fullscreens, &token);
-        self.bridge.recorder = @import("../record.zig").Recorder.fromEnvironment();
-        self.bridge.page_replay = @import("../page_replay.zig").fromEnvironment();
-        if (self.bridge.page_replay) |*script| script.closeWhenDone(&self.bridge.close_requested);
+        if (recovery.enabled) _ = self.webview.lpVtbl.*.add_ProcessFailed.?(self.webview, &self.failures, &token);
         permissions.watch(self.webview, &self.bridge, &self.permission_requests);
         downloads.watch(self.webview, &self.bridge, &self.downloads_starting);
         console.watch(self.webview, &self.console_messages, &self.console_enabled);
         notifications.watch(self.webview, &self.notifications_received);
-        self.bridge.window = .{ .context = self, .act = &windowAct, .state = &windowState, .permission = &permissions.answer, .start_drag = &windowDrag, .menu = &windowMenu, .taskbar = &windowTaskbar };
-        self.last_state = self.stateBits();
     }
 
     /// The window going away — the user, or the page's `window.close()` — ends the run.
@@ -414,10 +320,10 @@ pub const View = struct {
     /// ("not running inside a Lepton window", measured).
     pub fn injectTransport(self: *View, region_len: usize) bool {
         self.transport_len = region_len;
-        startup.script = null;
+        start.startup.script = null;
         if (!self.addTransportTo(self.webview, &self.script_added)) return false;
-        waitFor(scriptArrived) catch return false;
-        return wv.ok(startup.script.?);
+        start.waitFor(start.scriptArrived) catch return false;
+        return wv.ok(start.startup.script.?);
     }
 
     /// The same transport for another view of this application (`popup.zig`); `added` hears
@@ -433,6 +339,14 @@ pub const View = struct {
     }
 
     pub fn load(self: *View, location: [:0]const u8) void {
+        if (location.len <= self.home.len) {
+            @memcpy(self.home[0..location.len], location);
+            self.home_len = location.len;
+        }
+        self.navigate(location);
+    }
+
+    fn navigate(self: *View, location: []const u8) void {
         var wide: [4096:0]u16 = undefined;
         const units = std.unicode.utf8ToUtf16Le(wide[0 .. wide.len - 1], location) catch return;
         wide[units] = 0;
@@ -442,12 +356,73 @@ pub const View = struct {
     pub fn close(self: *View) void {
         popup.closeAll();
         if (self.bridge.recorder) |*recorder| recorder.close();
-        _ = self.controller.lpVtbl.*.Close.?(self.controller);
-        _ = self.webview.lpVtbl.*.Release.?(self.webview);
-        _ = self.controller.lpVtbl.*.Release.?(self.controller);
-        _ = self.environment.lpVtbl.*.Release.?(self.environment);
+        request.forgetTimeout(&reopen, self);
+        request.forgetTimeout(&restart, self);
+        self.engine().release();
         _ = c.DestroyWindow(self.window);
         self.* = undefined;
+    }
+
+    fn engine(self: *const View) Engine {
+        return .{ .environment = self.environment, .controller = self.controller, .webview = self.webview };
+    }
+
+    // --- a process of the page's ended by itself (`recovery.zig`) ----------------------------
+
+    /// The page's own process: WebView2 has a new one, and `Reload` is the page in it.
+    fn reopen(data: ?*anyopaque) callconv(.c) c_int {
+        const self: *View = @ptrCast(@alignCast(data orelse return 0));
+        if (self.closed) return 0;
+        self.setFullscreen(false);
+        switch (self.recovery.decide("the page's process")) {
+            .reopen => _ = self.webview.lpVtbl.*.Reload.?(self.webview),
+            .stop => {
+                var address: [256]u8 = undefined;
+                self.navigate(recovery.stoppedAddress(&address) catch return 0);
+            },
+        }
+        return 0;
+    }
+
+    /// The browser process, and every view of this application with it: a new engine is
+    /// started in the same window. Without one there is nothing to show even a message
+    /// in, so that is said by the system and the application ends.
+    fn restart(data: ?*anyopaque) callconv(.c) c_int {
+        const self: *View = @ptrCast(@alignCast(data orelse return 0));
+        if (self.closed) return 0;
+        self.setFullscreen(false);
+        popup.closeAll();
+        var buffer: [256]u8 = undefined;
+        const address: []const u8 = switch (self.recovery.decide("the engine's process")) {
+            .reopen => self.home[0..self.home_len],
+            .stop => recovery.stoppedAddress(&buffer) catch return 0,
+        };
+        self.rebuild(address) catch {
+            // The old engine's last processes may still hold the data folder.
+            c.Sleep(1000);
+            self.rebuild(address) catch {
+                tell("The part of this application that shows its window stopped working and could not be started again. Start the application again.");
+                onCloseRequested(self);
+            };
+        };
+        return 0;
+    }
+
+    fn rebuild(self: *View, address: []const u8) Error!void {
+        const fresh = try Engine.start(self.window, dataFolder());
+        configure(fresh.webview);
+        self.engine().release();
+        self.environment = fresh.environment;
+        self.controller = fresh.controller;
+        self.webview = fresh.webview;
+        self.followTheme();
+        if (self.frameless) _ = chrome_mod.allowDragRegions(self.webview);
+        self.followTitle();
+        self.listen();
+        self.watchClose();
+        if (self.transport_len != 0 and !self.injectTransport(self.transport_len)) return error.Environment;
+        self.showController();
+        self.navigate(address);
     }
 
     // --- window commands and events ---------------------------------------------------------
@@ -615,6 +590,26 @@ fn onTitle(this: [*c]c.ICoreWebView2DocumentTitleChangedEventHandler, _: [*c]c.I
     return c.S_OK;
 }
 
+/// A process of the engine's ended. The page's and the browser's leave the window empty;
+/// the others (GPU, network, an embedded frame's) WebView2 starts again itself, and one
+/// that only does not answer may yet. Acted on from the message loop, not in here: a new
+/// engine is waited for, which a handler may not do.
+fn onProcessFailed(this: [*c]c.ICoreWebView2ProcessFailedEventHandler, _: [*c]c.ICoreWebView2, args: [*c]c.ICoreWebView2ProcessFailedEventArgs) callconv(.winapi) c.HRESULT {
+    const self = viewOf("failures", this);
+    switch (failedKind(args)) {
+        c.COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => request.timeoutOnce(50, &View.restart, self),
+        c.COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => request.timeoutOnce(50, &View.reopen, self),
+        else => {},
+    }
+    return c.S_OK;
+}
+
+pub fn failedKind(args: [*c]c.ICoreWebView2ProcessFailedEventArgs) c.COREWEBVIEW2_PROCESS_FAILED_KIND {
+    var kind: c.COREWEBVIEW2_PROCESS_FAILED_KIND = c.COREWEBVIEW2_PROCESS_FAILED_KIND_UTILITY_PROCESS_EXITED;
+    _ = args.*.lpVtbl.*.get_ProcessFailedKind.?(args, &kind);
+    return kind;
+}
+
 fn onCloseRequest(this: [*c]c.ICoreWebView2WindowCloseRequestedEventHandler, _: [*c]c.ICoreWebView2, _: [*c]c.IUnknown) callconv(.winapi) c.HRESULT {
     View.onCloseRequested(viewOf("close_requests", this));
     return c.S_OK;
@@ -668,13 +663,14 @@ fn onFullscreen(this: [*c]c.ICoreWebView2ContainsFullScreenElementChangedEventHa
 }
 
 fn onScriptAdded(_: [*c]ScriptAddedHandler, hr: c.HRESULT, _: c.LPCWSTR) callconv(.winapi) c.HRESULT {
-    startup.script = hr;
+    start.startup.script = hr;
     return c.S_OK;
 }
 
 const Resources = wv.Handler(c.ICoreWebView2WebResourceRequestedEventHandler, c.ICoreWebView2WebResourceRequestedEventHandlerVtbl, &c.IID_ICoreWebView2WebResourceRequestedEventHandler, onResource);
 const Titles = wv.Handler(c.ICoreWebView2DocumentTitleChangedEventHandler, c.ICoreWebView2DocumentTitleChangedEventHandlerVtbl, &c.IID_ICoreWebView2DocumentTitleChangedEventHandler, onTitle);
 const CloseRequests = wv.Handler(c.ICoreWebView2WindowCloseRequestedEventHandler, c.ICoreWebView2WindowCloseRequestedEventHandlerVtbl, &c.IID_ICoreWebView2WindowCloseRequestedEventHandler, onCloseRequest);
+const Failures = wv.Handler(c.ICoreWebView2ProcessFailedEventHandler, c.ICoreWebView2ProcessFailedEventHandlerVtbl, &c.IID_ICoreWebView2ProcessFailedEventHandler, onProcessFailed);
 const NewWindows = wv.Handler(c.ICoreWebView2NewWindowRequestedEventHandler, c.ICoreWebView2NewWindowRequestedEventHandlerVtbl, &c.IID_ICoreWebView2NewWindowRequestedEventHandler, onNewWindow);
 const Navigations = wv.Handler(c.ICoreWebView2NavigationStartingEventHandler, c.ICoreWebView2NavigationStartingEventHandlerVtbl, &c.IID_ICoreWebView2NavigationStartingEventHandler, onNavigation);
 const Fullscreens = wv.Handler(c.ICoreWebView2ContainsFullScreenElementChangedEventHandler, c.ICoreWebView2ContainsFullScreenElementChangedEventHandlerVtbl, &c.IID_ICoreWebView2ContainsFullScreenElementChangedEventHandler, onFullscreen);

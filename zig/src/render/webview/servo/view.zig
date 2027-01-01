@@ -29,6 +29,7 @@ const resize_band: f64 = 6;
 const input_state = @import("../../../window/linux/input.zig");
 const bridge_mod = @import("../bridge.zig");
 const transport = @import("../transport.zig");
+const recovery = @import("../recovery.zig");
 const request = @import("request.zig");
 const keymap = @import("keymap.zig");
 const menu_x11 = @import("menu_x11.zig");
@@ -175,6 +176,7 @@ fn turn(timeout_ms: i32) bool {
     drainWake();
     view.applyEvents();
     c.lepton_servo_spin(view.servo);
+    if (view.crashed) view.reopen();
     fireTimers();
     return true;
 }
@@ -238,6 +240,12 @@ fn onConsole(_: ?*anyopaque, level: u32, utf8: [*c]const u8, len: usize) callcon
 
 fn onLoaded(_: ?*anyopaque) callconv(.c) void {}
 
+/// Comes during a spin; `turn` opens the page again after it.
+fn onCrashed(_: ?*anyopaque) callconv(.c) void {
+    const view = host.view orelse return;
+    view.crashed = true;
+}
+
 fn onCursor(_: ?*anyopaque, name: [*c]const u8, len: usize) callconv(.c) void {
     const view = host.view orelse return;
     if (name == null or len == 0) return;
@@ -288,6 +296,12 @@ pub const View = struct {
     bridge: bridge_mod.Bridge = .{},
     /// Set when the window manager asked the window to close.
     closed: bool = false,
+    /// The page's thread ended by itself (`onCrashed`), and how often lately.
+    crashed: bool = false,
+    recovery: recovery.Recovery = .{},
+    /// The address the application starts at, for opening it again.
+    home: [1024]u8 = undefined,
+    home_len: usize = 0,
 
     /// The application's title, shown while the page has none of its own.
     title: [256]u8 = @splat(0),
@@ -348,6 +362,7 @@ pub const View = struct {
             .navigation = onNavigation,
             .cursor = onCursor,
             .context_menu = if (context_menu.enabled) onContextMenu else null,
+            .crashed = if (recovery.enabled) onCrashed else null,
         };
         var reason: [512]u8 = @splat(0);
         const scheme = "lepton";
@@ -569,7 +584,24 @@ pub const View = struct {
         return c.lepton_servo_add_user_script(self.servo, text.ptr, text.len) == 0;
     }
 
+    fn reopen(self: *View) void {
+        self.crashed = false;
+        if (self.home_len == 0) return;
+        switch (self.recovery.decide("the page's thread")) {
+            .reopen => _ = c.lepton_servo_load(self.servo, &self.home, self.home_len),
+            .stop => {
+                var buffer: [256]u8 = undefined;
+                const address = recovery.stoppedAddress(&buffer) catch return;
+                _ = c.lepton_servo_load(self.servo, address.ptr, address.len);
+            },
+        }
+    }
+
     pub fn load(self: *View, location: [:0]const u8) void {
+        if (location.len <= self.home.len) {
+            @memcpy(self.home[0..location.len], location);
+            self.home_len = location.len;
+        }
         _ = c.lepton_servo_load(self.servo, location.ptr, location.len);
     }
 

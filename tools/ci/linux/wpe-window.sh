@@ -131,6 +131,23 @@ if wait_ready first 1; then
 
   start again
   if wait_ready again 2; then
+    # The page's process ended from outside: opened again with what it had kept; the
+    # fourth time within a minute the window says so instead (recovery.zig).
+    timeout 20 "$app" leptonci://keep/draft > "$out/keep.log" 2>&1
+    until_true 5 titled 'ci keep draft' || fail "keep: '$(title)'"
+    untitled() { ! titled 'ci *'; }
+    for run in 3 4 5; do
+      pkill -9 -f WPEWebProcess
+      if until_true 30 titled "ci ready runs=$run kept=draft *"; then ok "the page's process ended: $(title)"; else fail "ended, run $run: '$(title)'"; fi
+    done
+    shot recovered
+    pkill -9 -f WPEWebProcess
+    if until_true 10 untitled; then ok "ended a fourth time: the window says so ('$(title)')"; else fail "a fourth end: '$(title)'"; fi
+    sleep 1
+    shot stopped
+    swaymsg "[app_id=\"$id\"] focus" > /dev/null
+    wtype -s 500 -k Return 2>> "$out/wtype.log"
+    if until_true 30 titled "ci ready runs=6 kept=draft *"; then ok "Enter on Try again opened the page: $(title)"; else fail "try again: '$(title)'"; fi
     swaymsg "[app_id=\"$id\"] kill" > /dev/null
     finish "the second close"
   fi

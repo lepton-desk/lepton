@@ -6,6 +6,8 @@
 //! - `window.frameRate: "unlimited"` → `-Dframe-rate=unlimited`: the native path draws as
 //!   fast as the machine can instead of at the display's refresh (`"display"`, the default).
 //!   `LEPTON_FRAME_RATE` overrides it when the program runs.
+//! - `window.recover: false` → `-Drecover=false`: a page whose process ended by itself is
+//!   not opened again
 //! - `window.contextMenu: false` → `-Dcontext-menu=false`: no default right-click menu
 //!   (Cut, Copy, Paste, Select All; Inspect in a developer's build).
 //! - `wasm.threads: true` → `-Dwasm-threads=true`: the page is cross-origin isolated
@@ -41,6 +43,8 @@ pub struct Shape {
     pub unlimited: bool,
     /// `window.contextMenu` (`true` when absent).
     pub context_menu: bool,
+    /// `window.recover` (`true` when absent).
+    pub recover: bool,
     /// `wasm.threads` (`false` when absent).
     pub wasm_threads: bool,
     /// `servo.webgl2` (`false` when absent).
@@ -91,6 +95,18 @@ pub fn read(root: &Path, text: &str) -> Result<Shape, CliError> {
             ));
         }
     };
+    let recover = match config
+        .get("window")
+        .and_then(|window| window.get("recover"))
+    {
+        None => true,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => {
+            return Err(CliError::Invalid(
+                "\"window.recover\" must be true or false".to_owned(),
+            ));
+        }
+    };
     let wasm_threads = match config.get("wasm").and_then(|wasm| wasm.get("threads")) {
         None => false,
         Some(Value::Bool(value)) => *value,
@@ -115,6 +131,7 @@ pub fn read(root: &Path, text: &str) -> Result<Shape, CliError> {
         decorated,
         unlimited,
         context_menu,
+        recover,
         wasm_threads,
         servo_webgl2,
         icon: bundle.icon.map(|icon| root.join(icon)),
@@ -156,6 +173,13 @@ pub fn shape_window(steps: &mut [Step], root: &Path) -> Result<(), CliError> {
             eprintln!(
                 "lepton: src-lepton/build.zig predates window.contextMenu; the default right-click menu stays (run `lepton update`)"
             );
+        }
+    }
+    if !shape.recover {
+        if build.contains("\"recover\"") {
+            args.push("-Drecover=false".to_owned());
+        } else {
+            eprintln!("lepton: src-lepton/build.zig predates window.recover (run `lepton update`)");
         }
     }
     if shape.wasm_threads {
@@ -304,6 +328,7 @@ mod tests {
                 decorated: true,
                 unlimited: false,
                 context_menu: true,
+                recover: true,
                 wasm_threads: false,
                 servo_webgl2: false,
                 icon: None
@@ -336,6 +361,18 @@ mod tests {
         assert_err!(
             read(root, r#"{"window":{"contextMenu":"no"}}"#),
             "a string is not a boolean"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_page_that_ended_is_opened_again_unless_turned_off() -> Result<(), Failure> {
+        let root = Path::new("project");
+        let off = assert_ok!(read(root, r#"{"window":{"recover":false}}"#), "turned off");
+        assert_eq!(off.recover, false);
+        assert_err!(
+            read(root, r#"{"window":{"recover":1}}"#),
+            "a number is not a boolean"
         );
         Ok(())
     }

@@ -47,6 +47,7 @@ pub struct LeptonServoCallbacks {
     pub navigation: Option<extern "C" fn(*mut c_void, *const u8, usize) -> i32>,
     pub cursor: Option<extern "C" fn(*mut c_void, *const u8, usize)>,
     pub context_menu: Option<extern "C" fn(*mut c_void, u32) -> i32>,
+    pub crashed: Option<extern "C" fn(*mut c_void)>,
 }
 
 /// The core's callbacks, called on the core's thread.
@@ -79,6 +80,12 @@ impl Host for CallbackHost {
 
     fn loaded(&self) {
         if let Some(call) = self.0.loaded {
+            call(self.0.context);
+        }
+    }
+
+    fn crashed(&self) {
+        if let Some(call) = self.0.crashed {
             call(self.0.context);
         }
     }
@@ -510,7 +517,7 @@ mod tests {
         assert_eq!(offset_of!(LeptonServoSurface, height), 32);
         assert_eq!(offset_of!(LeptonServoSurface, scale), 36);
 
-        assert_eq!(size_of::<LeptonServoCallbacks>(), 72);
+        assert_eq!(size_of::<LeptonServoCallbacks>(), 80);
         assert_eq!(offset_of!(LeptonServoCallbacks, context), 0);
         assert_eq!(offset_of!(LeptonServoCallbacks, wake), 8);
         assert_eq!(offset_of!(LeptonServoCallbacks, request), 16);
@@ -520,5 +527,6 @@ mod tests {
         assert_eq!(offset_of!(LeptonServoCallbacks, navigation), 48);
         assert_eq!(offset_of!(LeptonServoCallbacks, cursor), 56);
         assert_eq!(offset_of!(LeptonServoCallbacks, context_menu), 64);
+        assert_eq!(offset_of!(LeptonServoCallbacks, crashed), 72);
     }
 }

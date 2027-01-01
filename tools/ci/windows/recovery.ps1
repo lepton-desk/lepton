@@ -1,0 +1,49 @@
+# The page's processes ended from outside, for measure.ps1 (dot-sourced): the window must
+# come back with what the page had entrusted to the core (`keep`, ci-page.ts). WebView2's
+# browser process is the app's own child, its page processes (`--type=renderer`) that one's.
+function EngineProcess { return @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=$($app.Id)") }
+function PageProcesses {
+  foreach ($engine in EngineProcess) {
+    Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=$($engine.ProcessId)" |
+      Where-Object { $_.CommandLine -match "--type=renderer" }
+  }
+}
+function End([object[]]$processes) {
+  foreach ($one in $processes) { Stop-Process -Id $one.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+function Keep([string]$word) {
+  Hand "leptonci://keep/$word"
+  if (Until { (Title) -eq "ci keep $word" } 15) { return $true }
+  Fail "keep $word" "title '$(Title)'"
+  return $false
+}
+function Recovery {
+  if (-not (Keep "page")) { return }
+  $ended = @(PageProcesses)
+  if (-not $ended.Count) { Fail "recovery" "no page process found"; return }
+  End $ended
+  if (Until { (Title) -eq "ci kept page" } 20) { Say "ok   the page's process ended: opened again with what it kept" } else { Fail "page process ended" "title '$(Title)'"; return }
+  [void](Facts "after-page-process")
+
+  if (-not (Keep "engine")) { return }
+  End (EngineProcess)
+  if (Until { (Title) -eq "ci kept engine" } 45) { Say "ok   the engine's process ended: a new one in the same window, with what was kept" } else { Fail "engine process ended" "title '$(Title)'"; return }
+  [void](Facts "after-engine-process")
+
+  # Again and again: the third or so within a minute stops it, and the window says so.
+  if (-not (Keep "often")) { return }
+  $stopped = $false
+  for ($i = 1; $i -le 5 -and -not $stopped; $i++) {
+    End @(PageProcesses)
+    [void](Until { (Title) -ne "ci keep often" } 20)
+    # A page opened again names itself `ci kept`; the stopped one has no title of its own.
+    $stopped = (Until { -not (Title).StartsWith("ci ") } 3)
+    if (-not $stopped -and -not (Keep "often")) { return }
+  }
+  Start-Sleep -Seconds 1
+  [void](Facts "stopped")
+  if ($stopped) { Say "ok   ended $i times more: the window says so instead (stopped.png)" } else { Fail "stopped page" "title '$(Title)'"; return }
+  # Its link has the focus.
+  Front (Handle); Key $VK_RETURN
+  if (Until { (Title) -eq "ci kept often" } 20) { Say "ok   Enter on Try again opened the page, with what it kept" } else { Fail "try again" "title '$(Title)'" }
+}
