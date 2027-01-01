@@ -85,6 +85,8 @@ jobs:
       - name: Plugin tests
         run: |
           zig test packages/plugin-fs/zig/fs.zig -lc -fllvm -flld
+          zig test packages/plugin-http/zig/address.zig -fllvm -flld
+          zig test packages/plugin-http/zig/message.zig -fllvm -flld
           zig test packages/plugin-os/zig/os.zig -lc -fllvm -flld
           zig test packages/plugin-dialog/zig/request.zig -fllvm -flld
 
@@ -110,3 +112,35 @@ jobs:
           ./target/release/lepton new ci-native --template vanilla-ts --target native --non-interactive
           cd ci-native
           ../target/release/lepton build --native
+
+  # plugin-http's Windows half (WinHTTP) against a server of its own on this machine; no
+  # outside site is asked. Only here is it compiled: the job above is Linux.
+  http-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        zig: ["0.16.0", "0.17.0"]
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zig ${{ matrix.zig }}
+        run: |
+          $name = "zig-x86_64-windows-${{ matrix.zig }}"
+          Invoke-WebRequest -Uri "https://ziglang.org/download/${{ matrix.zig }}/$name.zip" -OutFile "$env:RUNNER_TEMP\zig.zip"
+          Expand-Archive "$env:RUNNER_TEMP\zig.zip" -DestinationPath $env:RUNNER_TEMP
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:RUNNER_TEMP\$name"
+
+      # A public name that leads to this machine: what the plugin must not connect to.
+      - name: outside.example.com is 127.0.0.1
+        run: |
+          Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`r`n127.0.0.1 outside.example.com"
+          ipconfig /flushdns
+          [System.Net.Dns]::GetHostAddresses("outside.example.com") | ForEach-Object { "$_" }
+
+      - name: Requests
+        run: node packages/plugin-http/test/server.mjs zig test packages/plugin-http/zig/http_windows_test.zig
